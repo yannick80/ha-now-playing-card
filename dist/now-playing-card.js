@@ -60,6 +60,9 @@ const STRINGS = {
       name: "Name (optional)",
       show_artwork: "Show cover",
       show_progress: "Show progress",
+      show_stations: "Radio stations (Music Assistant favourites)",
+      station_volume: "Volume when switching station",
+      music_assistant: "Music Assistant instance (optional)",
     },
   },
   de: {
@@ -84,12 +87,16 @@ const STRINGS = {
       name: "Name (optional)",
       show_artwork: "Cover anzeigen",
       show_progress: "Fortschritt anzeigen",
+      show_stations: "Radiosender (Music-Assistant-Favoriten)",
+      station_volume: "Lautstärke beim Senderwechsel",
+      music_assistant: "Music-Assistant-Instanz (optional)",
     },
   },
 };
 
 const VOLUME_STEP = 0.05; // keyboard
 const MAX_STATIONS = 4;
+const DEFAULT_STATION_VOLUME = 20; // % – set by the editor when stations are switched on
 const PENDING_STATION = 8000; // ms a tapped station counts as active before HA reports it
 
 // config entry id ("" = auto) -> { ts, promise } of the radio favourites, shared by all cards
@@ -609,7 +616,7 @@ class NowPlayingCard extends HTMLElement {
     if (config.entity && String(config.entity).indexOf("media_player.") !== 0) {
       throw new Error("'entity' must be a media_player entity");
     }
-    if (config.stations && config.stations !== "favorites" && !Array.isArray(config.stations)) {
+    if (config.stations && config.stations !== "favorites" && config.stations !== true && !Array.isArray(config.stations)) {
       throw new Error("'stations' must be a list or 'favorites'");
     }
     this._config = { ...config };
@@ -900,7 +907,7 @@ class NowPlayingCard extends HTMLElement {
   // volume directly. `stations: favorites` = the first four favourites.
   _stationEntries() {
     const c = this._config.stations;
-    if (c === "favorites") return null;
+    if (c === "favorites" || c === true) return null;
     return c.slice(0, MAX_STATIONS).map((x) => (typeof x === "string" ? { name: x } : { ...x }));
   }
 
@@ -1145,6 +1152,30 @@ class NowPlayingCard extends HTMLElement {
 
 // -------------------------------------------------------------------- editor
 
+// The editor shows a switch `show_stations`; the config keeps `stations`
+// (`favorites`, or a list written in YAML, which the switch leaves alone).
+function formData(config) {
+  return { show_artwork: true, show_progress: true, ...config, show_stations: !!config.stations };
+}
+
+function configFromForm(value, previous) {
+  const config = { ...value };
+  const show = config.show_stations;
+  delete config.show_stations;
+  if (show) {
+    config.stations = previous.stations || "favorites";
+    if (typeof config.station_volume !== "number") config.station_volume = DEFAULT_STATION_VOLUME;
+  } else {
+    delete config.stations;
+    delete config.station_volume;
+    delete config.music_assistant;
+  }
+  for (const k of Object.keys(config)) {
+    if (config[k] === "" || config[k] === undefined || config[k] === null) delete config[k];
+  }
+  return config;
+}
+
 class NowPlayingCardEditor extends HTMLElement {
   constructor() {
     super();
@@ -1185,8 +1216,8 @@ class NowPlayingCardEditor extends HTMLElement {
     this._render();
   }
 
-  _schema() {
-    return [
+  _schema(config) {
+    const schema = [
       { name: "entity", required: true, selector: { entity: { domain: "media_player" } } },
       { name: "name", selector: { text: {} } },
       {
@@ -1197,7 +1228,16 @@ class NowPlayingCardEditor extends HTMLElement {
           { name: "show_progress", selector: { boolean: {} } },
         ],
       },
+      { name: "show_stations", selector: { boolean: {} } },
     ];
+    if (config.stations) {
+      schema.push(
+        { name: "station_volume",
+          selector: { number: { min: 0, max: 100, step: 5, mode: "slider", unit_of_measurement: "%" } } },
+        { name: "music_assistant", selector: { config_entry: { integration: "music_assistant" } } }
+      );
+    }
+    return schema;
   }
 
   _render() {
@@ -1206,18 +1246,16 @@ class NowPlayingCardEditor extends HTMLElement {
       this._form = document.createElement("ha-form");
       this._form.computeLabel = (s) => strings(this._hass).editor[s.name] || s.name;
       this._form.addEventListener("value-changed", (ev) => {
-        const config = { ...ev.detail.value };
-        for (const k of Object.keys(config)) {
-          if (config[k] === "" || config[k] === undefined) delete config[k];
-        }
+        const config = configFromForm(ev.detail.value, this._config);
         this._config = config;
         this._emit(config);
+        this._render(); // station fields appear / disappear
       });
       this.appendChild(this._form);
     }
     this._form.hass = this._hass;
-    this._form.schema = this._schema();
-    this._form.data = { show_artwork: true, show_progress: true, ...this._config };
+    this._form.schema = this._schema(this._config);
+    this._form.data = formData(this._config);
   }
 }
 
@@ -1240,6 +1278,6 @@ console.info(`%c ${TAG} %c ${VERSION} `, "color:#fff;background:#555;font-weight
 // Test hook: only active when evaluated with a CommonJS-style `module` (node tests)
 if (typeof module !== "undefined" && module && module.exports) {
   module.exports = { NowPlayingCard: NowPlayingCard, NowPlayingCardEditor: NowPlayingCardEditor,
-    mediaPosition: mediaPosition };
+    mediaPosition: mediaPosition, formData: formData, configFromForm: configFromForm };
 }
 })();

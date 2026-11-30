@@ -16,7 +16,7 @@ class FakeEl {
   constructor(tag = "div") {
     this.tagName = tag.toUpperCase();
     this.textContent = "";
-    this.innerHTML = "";
+    this._html = "";
     this.hidden = false;
     this.disabled = false;
     this.attributes = {};
@@ -35,6 +35,8 @@ class FakeEl {
       },
     };
   }
+  get innerHTML() { return this._html; }
+  set innerHTML(v) { this._html = v; this.children = []; }
   setAttribute(k, v) { this.attributes[k] = String(v); }
   getAttribute(k) { return k in this.attributes ? this.attributes[k] : null; }
   addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
@@ -523,4 +525,202 @@ test("editor works while ha-form is not defined", () => {
   editor.setConfig({ type: "custom:now-playing-card", entity: "media_player.buro" });
   editor.connectedCallback();
   assert.equal(editor.children.length, 0);
+});
+
+// ------------------------------------------------------------ radio stations
+
+// Radio favourites as music_assistant.get_library returns them (shape from a real instance)
+const FAVORITES = [
+  { media_type: "radio", uri: "library://radio/4", name: "80er-Radio harmony", version: "",
+    image: "https://cdn-profiles.tunein.com/s8460/images/logoq.png", favorite: true, explicit: null },
+  { media_type: "radio", uri: "library://radio/5", name: "Hit Radio FFH", version: "",
+    image: "https://cdn-profiles.tunein.com/s17490/images/logoq.png", favorite: true, explicit: null },
+  { media_type: "radio", uri: "library://radio/2", name: "hr1", version: "",
+    image: "https://cdn-profiles.tunein.com/s7866/images/logoq.png", favorite: true, explicit: null },
+  { media_type: "radio", uri: "library://radio/3", name: "hr3 Mittelhessen", version: "",
+    image: "https://cdn-radiotime-logos.tunein.com/s57109q.png", favorite: true, explicit: null },
+  { media_type: "radio", uri: "library://radio/6", name: "SWR3", version: "", image: null, favorite: true, explicit: null },
+];
+
+// hass with a Music Assistant mock: config_entries/get over the websocket,
+// get_library with return_response, everything else recorded in hass.calls
+function mkRadioHass(entities = { "media_player.buro": ["playing", PLAYING] }, opts = {}) {
+  const hass = mkHass(entities);
+  hass.ws = [];
+  hass.callWS = (msg) => {
+    hass.ws.push(msg);
+    return Promise.resolve(opts.noEntry ? [] : [{ entry_id: "01JMASS", domain: "music_assistant", state: "loaded" }]);
+  };
+  hass.callService = (domain, service, data, target, notify, returnResponse) => {
+    hass.calls.push({ domain, service, data, target, returnResponse });
+    if (service === "get_library") {
+      if (opts.fail) return Promise.reject(new Error("Music Assistant not ready"));
+      return Promise.resolve({ context: {}, response: { items: FAVORITES.slice(0, data.limit), limit: data.limit } });
+    }
+    return Promise.resolve();
+  };
+  return hass;
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+function stations(r) {
+  return r.q(".stations").children.filter((c) => c.className === "station");
+}
+
+function stationName(b) {
+  return b.children.find((c) => c.className === "sname").textContent;
+}
+
+test("without stations the strip stays hidden and the card is three rows high", () => {
+  const ctx = loadCard();
+  const r = render(ctx, { entity: "media_player.buro" }, mkRadioHass());
+  assert.equal(r.hidden(".stations"), true);
+  assert.equal(r.card.getGridOptions().rows, 3);
+});
+
+test("stations: favorites shows the first four radio favourites with logo and name", async () => {
+  const ctx = loadCard();
+  const hass = mkRadioHass();
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, hass);
+  assert.equal(r.card.getGridOptions().rows, 4, "one more row for the strip");
+  assert.equal(r.card.getGridOptions().min_rows, 4);
+  assert.equal(r.hidden(".stations"), false);
+  assert.equal(r.q(".stations").children[0].textContent, "Sender werden geladen …");
+  await flush();
+  const b = stations(r);
+  assert.deepEqual(b.map(stationName), ["80er-Radio harmony", "Hit Radio FFH", "hr1", "hr3 Mittelhessen"]);
+  const logo = b[3].children.find((c) => c.className === "logo");
+  assert.equal(logo.children[0].getAttribute("src"), FAVORITES[3].image);
+  assert.equal(logo.textContent, "hr3", "initials stay underneath in case the logo fails");
+  assert.equal(JSON.stringify(hass.ws), JSON.stringify([{ type: "config_entries/get", domain: "music_assistant" }]));
+  const lib = hass.calls.filter((c) => c.service === "get_library");
+  assert.equal(lib.length, 1);
+  assert.equal(lib[0].domain, "music_assistant");
+  assert.equal(lib[0].data.config_entry_id, "01JMASS");
+  assert.equal(lib[0].data.media_type, "radio");
+  assert.equal(lib[0].data.favorite, true);
+  assert.equal(lib[0].returnResponse, true);
+});
+
+test("tapping a station sets the volume first, then plays it on the card's player", async () => {
+  const ctx = loadCard();
+  const hass = mkRadioHass();
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites", station_volume: 20 }, hass);
+  await flush();
+  hass.calls.length = 0;
+  stations(r)[1].fire("click");
+  assert.ok(stations(r)[1].classList.contains("active"), "tapped station is highlighted right away");
+  await flush();
+  assert.deepEqual(hass.calls.map((c) => c.service), ["volume_set", "play_media"]);
+  assert.deepEqual({ ...hass.calls[0].data }, { entity_id: "media_player.buro", volume_level: 0.2 });
+  assert.equal(hass.calls[1].domain, "music_assistant");
+  assert.deepEqual({ ...hass.calls[1].data }, { media_id: "library://radio/5", media_type: "radio" });
+  assert.deepEqual({ ...hass.calls[1].target }, { entity_id: "media_player.buro" });
+});
+
+test("without station_volume the volume is left alone", async () => {
+  const ctx = loadCard();
+  const hass = mkRadioHass();
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, hass);
+  await flush();
+  hass.calls.length = 0;
+  stations(r)[0].fire("click");
+  await flush();
+  assert.deepEqual(hass.calls.map((c) => c.service), ["play_media"]);
+});
+
+test("a station list picks favourites by name, with its own volume; unknown names are disabled", async () => {
+  const ctx = loadCard();
+  const hass = mkRadioHass();
+  const r = render(ctx, { entity: "media_player.buro", station_volume: 15,
+    stations: ["HR3 mittelhessen", { name: "SWR3", volume: 30 }, "Radio Bob"] }, hass);
+  await flush();
+  const b = stations(r);
+  assert.deepEqual(b.map(stationName), ["HR3 mittelhessen", "SWR3", "Radio Bob"]);
+  assert.equal(b[2].disabled, true);
+  assert.match(b[2].title, /kein Radio-Favorit/);
+  hass.calls.length = 0;
+  b[1].fire("click");
+  await flush();
+  assert.equal(hass.calls[0].data.volume_level, 0.3, "per-station volume wins");
+  assert.equal(hass.calls[1].data.media_id, "library://radio/6");
+  hass.calls.length = 0;
+  b[2].fire("click");
+  await flush();
+  assert.equal(hass.calls.length, 0, "a station that is not a favourite does nothing");
+});
+
+test("stations with media_id need no Music Assistant lookup", async () => {
+  const ctx = loadCard();
+  const hass = mkRadioHass();
+  const r = render(ctx, { entity: "media_player.buro",
+    stations: [{ name: "Radio Bob", media_id: "tunein://radio/s1" }] }, hass);
+  await flush();
+  assert.deepEqual(stations(r).map(stationName), ["Radio Bob"]);
+  assert.equal(hass.ws.length + hass.calls.length, 0);
+});
+
+test("a configured Music Assistant instance skips the lookup of the config entry", async () => {
+  const ctx = loadCard();
+  const hass = mkRadioHass();
+  render(ctx, { entity: "media_player.buro", stations: "favorites", music_assistant: "01JOTHER" }, hass);
+  await flush();
+  assert.equal(hass.ws.length, 0);
+  assert.equal(hass.calls[0].data.config_entry_id, "01JOTHER");
+});
+
+test("all cards on a dashboard share one favourites request", async () => {
+  const ctx = loadCard();
+  const hass = mkRadioHass();
+  render(ctx, { entity: "media_player.buro", stations: "favorites" }, hass);
+  render(ctx, { entity: "media_player.buro", stations: "favorites" }, hass);
+  await flush();
+  assert.equal(hass.calls.filter((c) => c.service === "get_library").length, 1);
+});
+
+test("failures and an empty favourites list show a hint in the strip", async () => {
+  const ctx = loadCard();
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, mkRadioHass(undefined, { fail: true }));
+  await flush();
+  assert.equal(r.q(".stations").children[0].textContent, "Radio-Favoriten aus Music Assistant nicht verfügbar");
+  const ctx2 = loadCard();
+  const r2 = render(ctx2, { entity: "media_player.buro", stations: "favorites" }, mkRadioHass(undefined, { noEntry: true }));
+  await flush();
+  assert.equal(r2.q(".stations").children[0].textContent, "Radio-Favoriten aus Music Assistant nicht verfügbar");
+  assert.ok(ctx.__errors.length > 0);
+});
+
+test("the playing station is highlighted by its uri", async () => {
+  const ctx = loadCard();
+  const hass = mkRadioHass({ "media_player.buro": ["playing",
+    { ...PLAYING, media_title: "Some song", media_artist: "Some artist", media_content_id: "library://radio/2" }] });
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, hass);
+  await flush();
+  assert.deepEqual(stations(r).map((b) => b.classList.contains("active")), [false, false, true, false]);
+});
+
+test("setConfig rejects stations that are neither a list nor favorites", () => {
+  const ctx = loadCard();
+  const card = new (ctx.customElements.get("now-playing-card"))();
+  assert.throws(() => card.setConfig({ entity: "media_player.buro", stations: 4 }), /stations/);
+});
+
+test("editor switch writes stations: favorites with a default volume, and removes it again", () => {
+  const ctx = loadCard();
+  const { formData, configFromForm } = ctx.module.exports;
+  const base = { type: "custom:now-playing-card", entity: "media_player.buro" };
+  assert.equal(formData(base).show_stations, false);
+  const on = configFromForm({ ...formData(base), show_stations: true }, base);
+  assert.equal(on.stations, "favorites");
+  assert.equal(on.station_volume, 20);
+  assert.equal("show_stations" in on, false, "the switch never ends up in the config");
+  const off = configFromForm({ ...formData(on), show_stations: false, music_assistant: "x" }, on);
+  assert.equal("stations" in off, false);
+  assert.equal("station_volume" in off, false);
+  assert.equal("music_assistant" in off, false);
+  const yaml = { ...base, stations: ["hr3", "SWR3"], station_volume: 10 };
+  const kept = configFromForm({ ...formData(yaml), station_volume: 25 }, yaml);
+  assert.deepEqual([...kept.stations], ["hr3", "SWR3"], "a YAML list survives the editor");
+  assert.equal(kept.station_volume, 25);
 });

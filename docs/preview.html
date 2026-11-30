@@ -42,6 +42,8 @@
   /* ?readme: only the cards, for docs/preview.png */
   body.readme .tools, body.readme h2, body.readme #log, body.readme #c-missing, body.readme #c-broken { display: none; }
   body.readme { padding: 16px 0 0 16px; }
+  /* ?readme: radio rows only with &stations, and then nothing else */
+  body.readme:not(.stations) .row.radio, body.readme.stations .row:not(.radio), body.readme #c-stations-error { display: none; }
 </style>
 </head>
 <body>
@@ -72,13 +74,13 @@
   <div class="cell w6" id="c-broken"></div>
 </div>
 
-<h2>Radiosender (Entwurf): 12 Spalten und Handy, Lautstärke beim Senderwechsel 20 %</h2>
-<div class="row">
+<h2>Radiosender: 12 Spalten und Handy, Lautstärke beim Senderwechsel 20 %</h2>
+<div class="row radio">
   <div class="cell w12" id="c-stations"></div>
   <div class="cell phone" id="c-stations-phone"></div>
 </div>
 <h2>Radiosender: eigene Liste mit einem Namen, der kein Favorit ist / Music Assistant fehlt</h2>
-<div class="row">
+<div class="row radio">
   <div class="cell phone" id="c-stations-list"></div>
   <div class="cell phone" id="c-stations-error"></div>
 </div>
@@ -261,6 +263,7 @@
 <script>
   if (/readme/.test(location.search)) document.body.classList.add("readme");
   if (/dark/.test(location.search)) document.body.classList.add("dark");
+  if (/stations/.test(location.search)) document.body.classList.add("stations");
   add("c-playing", { entity: "media_player.buro" });
   add("c-paused", { entity: "media_player.kueche" });
   add("c-phone", { entity: "media_player.buro" });

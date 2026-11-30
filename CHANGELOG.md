@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Added
+- Optional row of radio stations from Music Assistant: the first four radio
+  favourites (`stations: favorites`) or a list by name, with logo and name.
+  Tapping a station sets `station_volume` and then starts it on the card's
+  player. The row sits on its own background and makes the card four rows
+  high. Editor: switch, volume slider and Music Assistant instance.
+
 ## 1.2.1
 
 ### Changed
