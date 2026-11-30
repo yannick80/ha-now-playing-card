@@ -665,7 +665,8 @@ test("stations: favorites shows the first four radio favourites with logo and na
   const b = stations(r);
   assert.deepEqual(b.map(stationName), ["80er-Radio harmony", "Hit Radio FFH", "hr1", "hr3 Mittelhessen"]);
   const logo = b[3].children.find((c) => c.className === "logo");
-  assert.equal(logo.children[0].getAttribute("src"), FAVORITES[3].image);
+  const front = logo.children.find((c) => c.className === "lfg");
+  assert.equal(front.getAttribute("src"), FAVORITES[3].image);
   assert.equal(logo.textContent, "hr3", "initials stay underneath in case the logo fails");
   assert.equal(JSON.stringify(hass.ws), JSON.stringify([{ type: "config_entries/get", domain: "music_assistant" }]));
   const lib = hass.calls.filter((c) => c.service === "get_library");
@@ -797,4 +798,30 @@ test("editor switch writes stations: favorites with a default volume, and remove
   const kept = configFromForm({ ...formData(yaml), station_volume: 25 }, yaml);
   assert.deepEqual([...kept.stations], ["hr3", "SWR3"], "a YAML list survives the editor");
   assert.equal(kept.station_volume, 25);
+});
+
+test("a station logo sits complete on a blurred copy of itself, so the tile takes its colours", async () => {
+  const ctx = loadCard();
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, mkRadioHass());
+  await flush();
+  const logo = stations(r)[3].children.find((c) => c.className === "logo");
+  const imgs = logo.children.map((c) => c.className);
+  assert.deepEqual(imgs, ["lbg", "lfg"], "blurred copy behind, logo in front");
+  assert.ok(logo.children.every((c) => c.getAttribute("src") === FAVORITES[3].image));
+  assert.ok(logo.children.every((c) => !c.crossOrigin), "no CORS needed (TuneIn sends none)");
+  assert.equal(logo.children[0].getAttribute("aria-hidden"), "true");
+  assert.match(SOURCE, /\.logo \.lfg \{[^}]*top: 2px;[^}]*left: 2px;[^}]*width: calc\(100% - 4px\);[^}]*object-fit: contain;/);
+  assert.doesNotMatch(SOURCE, /\.logo img \{[^}]*background: #ffffff/, "no white behind transparent logos");
+});
+
+test("a broken station logo removes both images and leaves the initials", async () => {
+  const ctx = loadCard();
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, mkRadioHass());
+  await flush();
+  const logo = stations(r)[0].children.find((c) => c.className === "logo");
+  logo.children.forEach((c) => { c.parentNode = logo; });
+  logo.removeChild = (c) => { logo.children = logo.children.filter((x) => x !== c); };
+  logo.children[1].fire("error");
+  assert.equal(logo.children.length, 0);
+  assert.equal(logo.textContent, "80e");
 });

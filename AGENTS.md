@@ -58,6 +58,8 @@ README.md, CHANGELOG.md, LICENSE
   `music_assistant.play_media` with `target`. Active station by
   `media_content_id` = uri, else by name. The editor's `show_stations` switch
   is never written to the config (`formData` / `configFromForm`).
+- Station logos: `.lbg` (blurred, scaled copy) behind `.lfg` (contain,
+  2 px inset). No pixel reading there: TuneIn logos come without CORS.
 - Editor: load `ha-form` via `loadCardHelpers()` before use.
 
 ## Tests

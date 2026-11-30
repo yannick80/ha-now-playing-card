@@ -340,14 +340,32 @@ const STYLE = `
     text-align: center;
     text-transform: uppercase;
   }
+  /* Station logo: a blurred, enlarged copy fills the tile in the logo's own
+     colours (also behind transparent parts), the logo itself sits on top,
+     complete and 2 px from the edge. Works without CORS, unlike reading
+     pixels. */
   .logo img {
     position: absolute;
+    display: block;
+  }
+  .logo .lbg {
     top: 0;
     left: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    background: #ffffff;
+    -webkit-transform: scale(1.8);
+    transform: scale(1.8);
+    -webkit-filter: blur(6px);
+    filter: blur(6px);
+  }
+  .logo .lfg {
+    top: 2px;
+    left: 2px;
+    width: calc(100% - 4px);
+    height: calc(100% - 4px);
+    object-fit: contain;
+    border-radius: 8px;
   }
   .sname {
     max-width: 100%;
@@ -1041,11 +1059,21 @@ class NowPlayingCard extends HTMLElement {
     logo.className = "logo";
     logo.textContent = String(x.name || "?").replace(/\s+/g, "").slice(0, 3);
     if (x.image) {
-      const img = document.createElement("img");
-      img.alt = "";
-      img.addEventListener("error", () => img.parentNode && img.parentNode.removeChild(img));
-      img.setAttribute("src", this._hass.hassUrl ? this._hass.hassUrl(x.image) : x.image);
-      logo.appendChild(img);
+      const src = this._hass.hassUrl ? this._hass.hassUrl(x.image) : x.image;
+      const back = document.createElement("img");
+      back.className = "lbg";
+      back.alt = "";
+      back.setAttribute("aria-hidden", "true");
+      const front = document.createElement("img");
+      front.className = "lfg";
+      front.alt = "";
+      // a broken logo leaves the initials, not an empty blur
+      const drop = () => [back, front].forEach((i) => i.parentNode && i.parentNode.removeChild(i));
+      front.addEventListener("error", drop);
+      back.setAttribute("src", src);
+      front.setAttribute("src", src);
+      logo.appendChild(back);
+      logo.appendChild(front);
     }
     const name = document.createElement("div");
     name.className = "sname";
