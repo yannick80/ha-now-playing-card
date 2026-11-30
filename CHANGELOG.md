@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 1.4.0
+
 ### Changed
 - The player · source line under the artist is gone.
 - With radio stations, the cover area is lower (148 px) and the station row
