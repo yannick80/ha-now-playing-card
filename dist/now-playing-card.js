@@ -50,6 +50,11 @@ const STRINGS = {
     mute: "Mute",
     unmute: "Unmute",
     volume: "Volume",
+    stations_loading: "Loading stations …",
+    stations_error: "Radio favourites from Music Assistant are not available",
+    stations_empty: "No radio favourites in Music Assistant",
+    play_station: "Play {name}",
+    station_missing: "{name} is not a radio favourite in Music Assistant",
     editor: {
       entity: "Media player",
       name: "Name (optional)",
@@ -69,6 +74,11 @@ const STRINGS = {
     mute: "Stummschalten",
     unmute: "Ton an",
     volume: "Lautstärke",
+    stations_loading: "Sender werden geladen …",
+    stations_error: "Radio-Favoriten aus Music Assistant nicht verfügbar",
+    stations_empty: "Keine Radio-Favoriten in Music Assistant",
+    play_station: "{name} abspielen",
+    station_missing: "{name} ist kein Radio-Favorit in Music Assistant",
     editor: {
       entity: "Mediaplayer",
       name: "Name (optional)",
@@ -79,6 +89,16 @@ const STRINGS = {
 };
 
 const VOLUME_STEP = 0.05; // keyboard
+const MAX_STATIONS = 4;
+const PENDING_STATION = 8000; // ms a tapped station counts as active before HA reports it
+
+// config entry id ("" = auto) -> { ts, promise } of the radio favourites, shared by all cards
+const FAVORITES = {};
+const FAVORITES_TTL = 10 * 60 * 1000;
+
+function norm(text) {
+  return String(text || "").toLowerCase().replace(/\s+/g, " ").trim();
+}
 const SEND_INTERVAL = 300; // ms between volume_set calls while dragging
 const PENDING_TIMEOUT = 3000; // ms to keep the user's value if HA does not confirm it
 
@@ -214,6 +234,104 @@ const STYLE = `
     bottom: 0;
     left: 0;
     background: linear-gradient(to right, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.25));
+  }
+  /* .frame = .top (cover area, 3 rows) + optional .stations strip (1 row) */
+  .frame {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .top {
+    position: relative;
+    flex: 1 1 auto;
+  }
+  .stations {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: stretch;
+    box-sizing: border-box;
+    height: 64px;
+    padding: 5px 8px;
+    border-top: 1px solid var(--divider-color, rgba(0, 0, 0, 0.12));
+    background-color: var(--ha-card-background, var(--card-background-color, #ffffff));
+    background-image: linear-gradient(rgba(127, 127, 127, 0.08), rgba(127, 127, 127, 0.08));
+  }
+  .station {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0 4px;
+    padding: 2px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--secondary-text-color, #727272);
+    font: inherit;
+    cursor: pointer;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .station:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .station:focus-visible {
+    box-shadow: 0 0 0 2px var(--primary-color);
+  }
+  .logo {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+    overflow: hidden;
+    background: var(--secondary-background-color, #e5e5e5);
+    color: var(--primary-text-color, #212121);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 32px;
+    text-align: center;
+    text-transform: uppercase;
+  }
+  .logo img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: #ffffff;
+  }
+  .sname {
+    max-width: 100%;
+    margin-top: 3px;
+    font-size: 11px;
+    line-height: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .station.active {
+    background: rgba(3, 169, 244, 0.15);
+    background: color-mix(in srgb, var(--primary-color) 15%, transparent);
+    color: var(--primary-color, #03a9f4);
+  }
+  .station.active .sname {
+    font-weight: 500;
+  }
+  .stations .hint {
+    flex: 1 1 auto;
+    align-self: center;
+    text-align: center;
+    font-size: 12px;
+    color: var(--secondary-text-color, #727272);
+  }
+  @media (hover: hover) {
+    .station:not(.active):not(:disabled):hover {
+      background: rgba(127, 127, 127, 0.15);
+    }
   }
   /* Fixed height of 3 grid rows, so the card does not jump when a title
      changes between one and two lines; the volume row stays at the bottom. */
@@ -429,6 +547,8 @@ const STYLE = `
 
 const TEMPLATE = `
 <ha-card>
+<div class="frame">
+<div class="top">
   <div class="bg" hidden><div class="cover"><img class="img" alt=""><div class="fade"></div></div></div>
   <div class="root">
     <div class="head">
@@ -451,10 +571,13 @@ const TEMPLATE = `
     </div>
   </div>
   <div class="progress"><div class="pfill"></div></div>
+</div>
+<div class="stations" hidden></div>
+</div>
 </ha-card>`;
 
 const PARTS = ["bg", "img", "fade", "root", "info", "title", "artist", "meta", "controls", "power", "prev", "play", "next",
-  "volume", "mute", "slider", "sfill", "pct", "progress", "pfill"];
+  "volume", "mute", "slider", "sfill", "pct", "progress", "pfill", "stations"];
 
 class NowPlayingCard extends HTMLElement {
   static getConfigElement() {
@@ -486,8 +609,13 @@ class NowPlayingCard extends HTMLElement {
     if (config.entity && String(config.entity).indexOf("media_player.") !== 0) {
       throw new Error("'entity' must be a media_player entity");
     }
+    if (config.stations && config.stations !== "favorites" && !Array.isArray(config.stations)) {
+      throw new Error("'stations' must be a list or 'favorites'");
+    }
     this._config = { ...config };
     this._pending = null;
+    this._favState = null;
+    this._stationSig = null;
     this._build();
     if (this._hass) this._safeUpdate();
   }
@@ -518,7 +646,9 @@ class NowPlayingCard extends HTMLElement {
   getGridOptions() {
     // Fixed 3 rows: the content (two-line title + volume row) fits, and the
     // height does not change with the track
-    return { columns: 12, min_columns: 6, rows: 3, min_rows: 3 };
+    // One more row for the station strip
+    const rows = this._config && this._config.stations ? 4 : 3;
+    return { columns: 12, min_columns: 6, rows: rows, min_rows: rows };
   }
 
   _safeUpdate() {
@@ -759,6 +889,160 @@ class NowPlayingCard extends HTMLElement {
     // Volume (hidden while off or unknown – a dead slider is just noise)
     e.volume.hidden = off || !supports(st, F.VOLUME_SET) || typeof a.volume_level !== "number";
     if (!e.volume.hidden) this._renderVolume(st, off, t);
+
+    this._renderStations(t);
+  }
+
+  // ---------------------------------------------------------------- stations
+
+  // Entries from the config (max. 4). A string is the name of a Music
+  // Assistant radio favourite; an object can give name, media_id, image and
+  // volume directly. `stations: favorites` = the first four favourites.
+  _stationEntries() {
+    const c = this._config.stations;
+    if (c === "favorites") return null;
+    return c.slice(0, MAX_STATIONS).map((x) => (typeof x === "string" ? { name: x } : { ...x }));
+  }
+
+  _maEntity() {
+    return this._config.ma_entity || this._config.entity;
+  }
+
+  _loadFavorites() {
+    if (this._favState) return;
+    this._favState = "loading";
+    const hass = this._hass;
+    const configured = this._config.music_assistant || "";
+    const cached = FAVORITES[configured];
+    if (!cached || Date.now() - cached.ts > FAVORITES_TTL) {
+      FAVORITES[configured] = { ts: Date.now(), promise: this._fetchFavorites(hass, configured) };
+    }
+    FAVORITES[configured].promise
+      .then((list) => {
+        this._favorites = list;
+        this._favState = "done";
+        this._safeUpdate();
+      })
+      .catch((err) => {
+        delete FAVORITES[configured]; // try again on the next card update after a config change
+        console.error(`${TAG}: loading radio favourites failed`, err);
+        this._favState = "error";
+        this._safeUpdate();
+      });
+  }
+
+  _fetchFavorites(hass, configured) {
+    const entry = configured ? Promise.resolve(configured)
+      : hass.callWS({ type: "config_entries/get", domain: "music_assistant" }).then((list) => {
+        const all = list || [];
+        const e = all.find((x) => x.state === "loaded") || all[0];
+        if (!e) throw new Error("no Music Assistant config entry");
+        return e.entry_id;
+      });
+    return entry
+      .then((id) => hass.callService("music_assistant", "get_library",
+        { config_entry_id: id, media_type: "radio", favorite: true, limit: 50, order_by: "name" },
+        undefined, false, true))
+      .then((res) => ((res && res.response && res.response.items) || [])
+        .map((i) => ({ name: i.name, media_id: i.uri, image: i.image })));
+  }
+
+  // undefined while the favourites are loading or failed
+  _stations() {
+    const entries = this._stationEntries();
+    if (entries && entries.every((x) => x.media_id)) return entries;
+    this._loadFavorites();
+    if (this._favState !== "done") return undefined;
+    const fav = this._favorites;
+    if (!entries) return fav.slice(0, MAX_STATIONS);
+    return entries.map((x) => {
+      if (x.media_id) return x;
+      const f = fav.find((y) => norm(y.name) === norm(x.name));
+      return f ? { ...f, ...x, media_id: f.media_id, image: x.image || f.image } : { ...x, missing: true };
+    });
+  }
+
+  _renderStations(t) {
+    const el = this._els.stations;
+    el.hidden = !this._config.stations;
+    if (el.hidden) return;
+    const list = this._stations();
+    let hint = null;
+    if (list === undefined) hint = this._favState === "error" ? t.stations_error : t.stations_loading;
+    else if (!list.length) hint = t.stations_empty;
+    const sig = hint || JSON.stringify(list.map((x) => [x.name, x.media_id, x.image, !!x.missing]));
+    if (sig !== this._stationSig) {
+      this._stationSig = sig;
+      el.innerHTML = "";
+      this._stationButtons = [];
+      if (hint) {
+        const h = document.createElement("div");
+        h.className = "hint";
+        h.textContent = hint;
+        el.appendChild(h);
+      } else {
+        list.forEach((x) => el.appendChild(this._stationButton(x, t)));
+      }
+    }
+    const active = this._activeStation(list);
+    this._stationButtons.forEach((b) => b.classList.toggle("active", !!active && b._station.media_id === active));
+  }
+
+  _stationButton(x, t) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "station";
+    b._station = x;
+    b.disabled = !!x.missing;
+    b.title = fmt(x.missing ? t.station_missing : t.play_station, { name: x.name });
+    b.setAttribute("aria-label", b.title);
+    const logo = document.createElement("div");
+    logo.className = "logo";
+    logo.textContent = String(x.name || "?").replace(/\s+/g, "").slice(0, 3);
+    if (x.image) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.addEventListener("error", () => img.parentNode && img.parentNode.removeChild(img));
+      img.setAttribute("src", this._hass.hassUrl ? this._hass.hassUrl(x.image) : x.image);
+      logo.appendChild(img);
+    }
+    const name = document.createElement("div");
+    name.className = "sname";
+    name.textContent = x.name || "";
+    b.appendChild(logo);
+    b.appendChild(name);
+    b.addEventListener("click", () => this._playStation(x));
+    this._stationButtons.push(b);
+    return b;
+  }
+
+  // media_id of the station that is playing, or of the one just tapped
+  _activeStation(list) {
+    if (!list || !list.length) return null;
+    if (this._pendingStation && Date.now() - this._pendingStation.ts < PENDING_STATION) return this._pendingStation.id;
+    const st = this._hass.states[this._maEntity()];
+    if (!st || ["off", "unavailable", "unknown"].indexOf(st.state) !== -1) return null;
+    const a = st.attributes || {};
+    const names = [a.media_channel, a.media_album_name, a.media_artist, a.media_title].filter(Boolean).map(norm);
+    const hit = list.find((x) => x.media_id === a.media_content_id || names.indexOf(norm(x.name)) !== -1);
+    return hit ? hit.media_id : null;
+  }
+
+  // Volume first (speakers are often left loud after AirPlay), then play
+  _playStation(x) {
+    if (x.missing || !this._hass) return;
+    const target = this._maEntity();
+    const vol = typeof x.volume === "number" ? x.volume : this._config.station_volume;
+    this._pendingStation = { id: x.media_id, ts: Date.now() };
+    this._safeUpdate();
+    const hass = this._hass;
+    const play = () => hass.callService("music_assistant", "play_media",
+      { media_id: x.media_id, media_type: "radio" }, { entity_id: target });
+    const p = typeof vol === "number"
+      ? Promise.resolve(hass.callService("media_player", "volume_set",
+        { entity_id: target, volume_level: clamp01(vol / 100) })).then(play)
+      : play();
+    if (p && p.catch) p.catch((err) => console.error(`${TAG}: playing ${x.name} failed`, err));
   }
 
   _renderProgress(st) {
