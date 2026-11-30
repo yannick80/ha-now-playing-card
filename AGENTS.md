@@ -47,8 +47,9 @@ README.md, CHANGELOG.md, LICENSE
   throttled `volume_set`, release sends the final value once. The user's
   value is kept until HA confirms it or 3 s pass.
 - Cover: `<img>` in full height on the right, never `crossOrigin` on the
-  visible image. Background colour = average of the left edge via a 16×16
-  canvas; tainted canvas -> one CORS probe image -> neutral fallback. Colours
+  visible image. Background colour = main colour via a 32×32 canvas: hue
+  groups weighted by saturation, neutral only if no hue has ≥ 4 % of the
+  pixels, darkened to lightness ≤ 0.32; tainted canvas -> one CORS probe image -> neutral fallback. Colours
   are cached per URL and applied only if that URL is still the shown cover.
 - Stations: only with `stations` set (card is then 4 rows). Favourites via
   `music_assistant.get_library` (radio, favorite, `returnResponse`), config

@@ -146,7 +146,7 @@
       "media_player.mass_buro": { entity_id: "media_player.mass_buro", state: "playing", attributes: {
         friendly_name: "Büro (Music Assistant)", supported_features: ALL, volume_level: 0.7,
         media_title: "Live", media_artist: "hr3", media_content_id: "library://radio/1", app_name: "Music Assistant",
-        entity_picture: logo("#0a3d62", "hr3") } },
+        entity_picture: logo("#c81f2b", "hr3", true) } },
       "media_player.mass_kueche": { entity_id: "media_player.mass_kueche", state: "idle", attributes: {
         friendly_name: "Küche (Music Assistant)", supported_features: ALL, volume_level: 0.9 } },
       "media_player.radio": { entity_id: "media_player.radio", state: "playing", attributes: {
@@ -168,12 +168,13 @@
   const log = document.getElementById("log");
 
   // Placeholder station logos (coloured tile with the short name), not real logos
-  function logo(bg, text) {
+  // light = logo on a white ground in its colour (like many real station logos)
+  function logo(bg, text, light) {
     const c = document.createElement("canvas");
     c.width = 96; c.height = 96;
     const x = c.getContext("2d");
-    x.fillStyle = bg; x.fillRect(0, 0, 96, 96);
-    x.fillStyle = "#fff"; x.font = "bold 30px sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
+    x.fillStyle = light ? "#fff" : bg; x.fillRect(0, 0, 96, 96);
+    x.fillStyle = light ? bg : "#fff"; x.font = "bold 30px sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
     x.fillText(text, 48, 50);
     return c.toDataURL("image/png");
   }
@@ -182,7 +183,7 @@
     { media_type: "radio", name: "harmony fm", uri: "library://radio/2", image: logo("#c0392b", "hfm") },
     { media_type: "radio", name: "HIT RADIO FFH", uri: "library://radio/3", image: logo("#f39c12", "FFH") },
     { media_type: "radio", name: "hr1", uri: "library://radio/4", image: logo("#1e3799", "hr1") },
-    { media_type: "radio", name: "hr3", uri: "library://radio/1", image: logo("#0a3d62", "hr3") },
+    { media_type: "radio", name: "hr3", uri: "library://radio/1", image: logo("#c81f2b", "hr3", true) },
     { media_type: "radio", name: "SWR3", uri: "library://radio/5", image: logo("#e84393", "SWR3") },
     { media_type: "radio", name: "Deutschlandfunk", uri: "library://radio/6", image: "/broken-logo.png" },
   ];
