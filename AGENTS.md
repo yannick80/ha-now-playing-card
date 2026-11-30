@@ -50,10 +50,22 @@ README.md, CHANGELOG.md, LICENSE
   visible image. Background colour = average of the left edge via a 16×16
   canvas; tainted canvas -> one CORS probe image -> neutral fallback. Colours
   are cached per URL and applied only if that URL is still the shown cover.
+- Stations: only with `stations` set (card is then 4 rows). Favourites via
+  `music_assistant.get_library` (radio, favorite, `returnResponse`), config
+  entry from `config_entries/get` (no admin needed) or `music_assistant`.
+  One request per entry for all cards (10 min). Tap = `volume_set` first, then
+  `music_assistant.play_media` with `target`. Active station by
+  `media_content_id` = uri, else by name. The editor's `show_stations` switch
+  is never written to the config (`formData` / `configFromForm`).
 - Editor: load `ha-form` via `loadCardHelpers()` before use.
 
 ## Tests
 
-`node --test tests/*.mjs`. Without Node, JavaScriptCore
-(`/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc`)
-can run them with a shim for `node:test`, `assert` and `vm` (`$262.createRealm()`).
+`node --test tests/*.mjs`. Without Node on this Mac, use VS Code's:
+`ELECTRON_RUN_AS_NODE=1 "/Applications/Visual Studio Code.app/Contents/MacOS/Code" --test tests/*.mjs`
+
+## GitHub
+
+`main` only takes pull requests (ruleset; required checks "HACS validation"
+and "Syntax check and tests"). Release: change and version bump on a branch,
+PR, merge, then tag the merged commit on `main` and publish the release.

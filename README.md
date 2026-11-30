@@ -36,6 +36,7 @@ It shows what is playing, with the cover on the right in full height and the res
 [Installation](#installation) ·
 [Add the card](#add-the-card) ·
 [Options](#options) ·
+[Radio stations](#radio-stations) ·
 [Tips](#tips) ·
 [Troubleshooting & FAQ](#troubleshooting--faq) ·
 [Getting help](#getting-help) ·
@@ -48,6 +49,7 @@ It shows what is playing, with the cover on the right in full height and the res
 - **One card instead of two.** Replaces the built-in `media-control` card plus a `tile` card with the `media-player-volume-slider` feature.
 - **Cover as background.** The cover sits on the right in full height, never stretched or cropped; the rest of the card takes the colour of the cover's left edge and changes with every track. A dark gradient keeps the text readable. Without a cover the card uses your theme's colours.
 - **Large volume slider.** Tap anywhere to jump to that volume, or drag. Vertical swipes still scroll the page. The slider keeps your value until Home Assistant confirms it, so it does not jump back.
+- **Radio stations (optional).** A fourth row with your first four radio favourites from Music Assistant, with logo and name. One tap sets a volume you choose and starts the station, so a speaker left loud after AirPlay does not blast.
 - **Only what your player can do.** Buttons the player does not support are left out.
 - **Visual editor.** Search for "Now Playing" in the card picker.
 - **Fits the sections dashboard.** Full width and three rows high by default. The height stays the same from track to track, so the dashboard does not jump; works in the masonry view too.
@@ -137,6 +139,9 @@ entity: media_player.office
 | `name` | the entity's friendly name | Player name in the third line |
 | `show_artwork` | `true` | Cover and matching background colour |
 | `show_progress` | `true` | Progress line along the bottom edge |
+| `stations` | – | `favorites` or a list, see [Radio stations](#radio-stations) |
+| `station_volume` | – | Volume in % set when a station is tapped; the editor suggests 20 |
+| `music_assistant` | found automatically | Config entry ID of the Music Assistant instance, if you run more than one |
 
 ### Full example
 
@@ -147,6 +152,41 @@ name: Office
 show_artwork: true
 show_progress: false
 ```
+
+## Radio stations
+
+With [Music Assistant](https://www.home-assistant.io/integrations/music_assistant/), the card can show a row of radio stations below the player. It is set apart from the cover area and makes the card one row taller (four instead of three).
+
+![Station row with four radio favourites, the playing one highlighted; a custom list with a name that is not a favourite](docs/preview-stations.png)
+
+In the card editor, switch on **Radio stations (Music Assistant favourites)** and pick the volume. In YAML:
+
+```yaml
+type: custom:now-playing-card
+entity: media_player.office     # a Music Assistant player
+stations: favorites             # the first four radio favourites, by name
+station_volume: 20              # volume in % when you tap a station
+```
+
+- **Which stations:** your radio favourites in Music Assistant, sorted by name. Mark a station as favourite in Music Assistant (heart) to get it into the row.
+- **Tapping a station** first sets the volume to `station_volume`, then starts the station with `music_assistant.play_media` on the card's player. Without `station_volume` the volume stays as it is.
+- **The playing station** is highlighted.
+- **The player must be a Music Assistant player** (integration *Music Assistant*). A speaker that also appears through its own integration (Sonos, Cast, …) has a second entity from Music Assistant; use that one.
+
+### Choosing stations in YAML
+
+Instead of `favorites`, list up to four favourites by name (case does not matter), each optionally with its own volume:
+
+```yaml
+stations:
+  - hr3 Mittelhessen
+  - name: Hit Radio FFH
+    volume: 30
+  - hr1
+station_volume: 20
+```
+
+A name that is not a radio favourite is shown greyed out. An entry can also bring its own `media_id` (any Music Assistant URI) and `image`; then it does not have to be a favourite.
 
 ## Tips
 
@@ -173,6 +213,10 @@ The card uses the entity's `entity_picture`. Check the player under **Developer 
 ### The background stays dark grey instead of matching the cover
 
 The card reads the colour from the cover image. Covers served by Home Assistant itself always work. A cover loaded directly from another server (some integrations do that) can only be read if that server allows it (CORS); otherwise the card uses a neutral dark grey. The cover itself is shown either way.
+
+### The station row says "Radio favourites from Music Assistant are not available"
+
+The card could not reach Music Assistant. Check that the integration is set up and loaded, and that it has radio favourites. With more than one Music Assistant instance, pick the right one in the editor (`music_assistant`). The browser console (F12) shows the error.
 
 ### No volume slider, or buttons are missing
 
