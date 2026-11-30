@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 1.3.0
+
 ### Added
 - Optional row of radio stations from Music Assistant: the first four radio
   favourites (`stations: favorites`) or a list by name, with logo and name.
