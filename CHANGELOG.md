@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Changed
+- The player · source line under the artist is gone.
+- With radio stations, the cover area is lower (148 px) and the station row
+  taller (98 px) with larger logos (46 px); the card stays four rows high.
+- The background takes the cover's main colour instead of the colour of its
+  left edge, so a station logo on a white ground gives its brand colour
+  instead of grey. The colour is darkened for white text, the gradient into
+  the cover is wider and softer, and the dark shade over the card is lighter.
+
 ## 1.3.0
 
 ### Added

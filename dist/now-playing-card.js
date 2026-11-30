@@ -152,7 +152,7 @@ function svg(path) {
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"></path></svg>`;
 }
 
-// cover URL -> [r, g, b] of its left edge, shared by all cards
+// cover URL -> [r, g, b] main colour, shared by all cards
 const COLOR_CACHE = {};
 const COLOR_CACHE_MAX = 50;
 
@@ -164,28 +164,66 @@ function rememberColor(url, rgb) {
   COLOR_CACHE[url] = rgb;
 }
 
-// Average colour of the image's left edge, or null if it cannot be read
-// (e.g. a cross-origin cover without CORS taints the canvas).
-function edgeColor(img) {
+// Main colour of the image, or null if it cannot be read (e.g. a cross-origin
+// cover without CORS taints the canvas). Coloured pixels are grouped by hue
+// (12 sectors) and weighted by saturation, so a station logo on a white
+// ground gives its brand colour even when the letters are thin. White, grey
+// and black only win when the image has hardly any colour. The result is
+// darkened until white text stays readable on it.
+const MAIN_COLOR_MAX_LIGHTNESS = 0.32;
+const MIN_COLOR_SHARE = 0.04; // share of pixels that must belong to the winning hue
+const COLOR_SAMPLE = 32; // px – enough to keep thin letters saturated // coloured weight needed, as share of all pixels
+
+function mainColor(img) {
   try {
     const canvas = document.createElement("canvas");
-    canvas.width = 16;
-    canvas.height = 16;
+    canvas.width = COLOR_SAMPLE;
+    canvas.height = COLOR_SAMPLE;
     const ctx = canvas.getContext("2d");
-    ctx.drawImage(img, 0, 0, 16, 16);
-    const d = ctx.getImageData(0, 0, 2, 16).data;
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    let n = 0;
+    ctx.drawImage(img, 0, 0, COLOR_SAMPLE, COLOR_SAMPLE);
+    const d = ctx.getImageData(0, 0, COLOR_SAMPLE, COLOR_SAMPLE).data;
+    const groups = {};
+    let pixels = 0;
     for (let i = 0; i < d.length; i += 4) {
       if (d[i + 3] < 128) continue;
-      r += d[i];
-      g += d[i + 1];
-      b += d[i + 2];
-      n++;
+      pixels++;
+      const r = d[i];
+      const g = d[i + 1];
+      const b = d[i + 2];
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const light = (max + min) / 510;
+      const sat = max ? (max - min) / max : 0;
+      let key = "neutral";
+      let w = 1;
+      if (sat >= 0.2 && light > 0.05 && light < 0.95) {
+        let hue;
+        if (max === r) hue = ((g - b) / (max - min) + 6) % 6;
+        else if (max === g) hue = (b - r) / (max - min) + 2;
+        else hue = (r - g) / (max - min) + 4;
+        key = String(Math.floor(hue * 2) % 12);
+        w = sat;
+      }
+      const grp = groups[key] || (groups[key] = { r: 0, g: 0, b: 0, w: 0, n: 0 });
+      grp.n++;
+      grp.r += r * w;
+      grp.g += g * w;
+      grp.b += b * w;
+      grp.w += w;
     }
-    return n ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : null;
+    let best = null;
+    Object.keys(groups).forEach((k) => {
+      if (k !== "neutral" && (!best || groups[k].w > best.w)) best = groups[k];
+    });
+    if (!best || best.n < MIN_COLOR_SHARE * pixels) best = groups.neutral || best;
+    if (!best) return null;
+    let rgb = [best.r / best.w, best.g / best.w, best.b / best.w];
+    const light = (Math.max(rgb[0], rgb[1], rgb[2]) + Math.min(rgb[0], rgb[1], rgb[2])) / 510;
+    if (light > MAIN_COLOR_MAX_LIGHTNESS) {
+      const f = MAIN_COLOR_MAX_LIGHTNESS / light;
+      rgb = rgb.map((v) => v * f);
+    }
+    return rgb.map((v) => Math.round(v));
   } catch (e) {
     return null;
   }
@@ -212,7 +250,7 @@ const STYLE = `
     background-color: #333333;
   }
   /* Cover in full height on the right; the rest of the card takes the
-     colour of the cover's left edge, and .fade blends the two. */
+     cover's main colour, and .fade blends the two. */
   .cover {
     position: absolute;
     top: 0;
@@ -230,8 +268,8 @@ const STYLE = `
     top: 0;
     bottom: 0;
     left: -1px;
-    width: 45%;
-    background-image: linear-gradient(to right, #333333, rgba(51, 51, 51, 0));
+    width: 60%;
+    background-image: linear-gradient(to right, #333333, rgba(51, 51, 51, 0.85) 25%, rgba(51, 51, 51, 0.45) 60%, rgba(51, 51, 51, 0));
   }
   .bg::after {
     content: "";
@@ -240,7 +278,7 @@ const STYLE = `
     right: 0;
     bottom: 0;
     left: 0;
-    background: linear-gradient(to right, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.25));
+    background: linear-gradient(to right, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.15));
   }
   /* .frame = .top (cover area, 3 rows) + optional .stations strip (1 row) */
   .frame {
@@ -257,8 +295,8 @@ const STYLE = `
     display: flex;
     align-items: stretch;
     box-sizing: border-box;
-    height: 64px;
-    padding: 5px 8px;
+    height: 98px;
+    padding: 8px 8px 9px;
     border-top: 1px solid var(--divider-color, rgba(0, 0, 0, 0.12));
     background-color: var(--ha-card-background, var(--card-background-color, #ffffff));
     background-image: linear-gradient(rgba(127, 127, 127, 0.08), rgba(127, 127, 127, 0.08));
@@ -290,15 +328,15 @@ const STYLE = `
   }
   .logo {
     position: relative;
-    width: 32px;
-    height: 32px;
-    border-radius: 7px;
+    width: 46px;
+    height: 46px;
+    border-radius: 10px;
     overflow: hidden;
     background: var(--secondary-background-color, #e5e5e5);
     color: var(--primary-text-color, #212121);
-    font-size: 11px;
+    font-size: 13px;
     font-weight: 700;
-    line-height: 32px;
+    line-height: 46px;
     text-align: center;
     text-transform: uppercase;
   }
@@ -313,9 +351,9 @@ const STYLE = `
   }
   .sname {
     max-width: 100%;
-    margin-top: 3px;
-    font-size: 11px;
-    line-height: 14px;
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 16px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -383,25 +421,19 @@ const STYLE = `
     overflow: hidden;
     word-break: break-word;
   }
-  .artist,
-  .meta {
+  .artist {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--secondary-text-color, #727272);
   }
   .root.art .artist,
-  .root.art .meta,
   .root.art .pct {
     color: rgba(255, 255, 255, 0.8);
   }
   .artist {
     font-size: 14px;
     line-height: 20px;
-  }
-  .meta {
-    font-size: 12px;
-    line-height: 18px;
   }
   .controls {
     flex: 0 0 auto;
@@ -547,6 +579,11 @@ const STYLE = `
     width: 0;
     background: var(--primary-color, #03a9f4);
   }
+  /* With stations the cover area gives up space to the station row:
+     148 + 98 px = 4 grid rows (248 px) minus the card's border */
+  .frame.has-stations .root {
+    min-height: 148px;
+  }
   [hidden] {
     display: none !important;
   }
@@ -562,7 +599,6 @@ const TEMPLATE = `
       <div class="info" role="button" tabindex="0">
         <div class="title"></div>
         <div class="artist"></div>
-        <div class="meta"></div>
       </div>
       <div class="controls">
         <button class="btn power" type="button">${svg(ICONS.power)}</button>
@@ -583,8 +619,8 @@ const TEMPLATE = `
 </div>
 </ha-card>`;
 
-const PARTS = ["bg", "img", "fade", "root", "info", "title", "artist", "meta", "controls", "power", "prev", "play", "next",
-  "volume", "mute", "slider", "sfill", "pct", "progress", "pfill", "stations"];
+const PARTS = ["bg", "img", "fade", "root", "info", "title", "artist", "controls", "power", "prev", "play", "next",
+  "volume", "mute", "slider", "sfill", "pct", "progress", "pfill", "stations", "frame"];
 
 class NowPlayingCard extends HTMLElement {
   static getConfigElement() {
@@ -839,16 +875,13 @@ class NowPlayingCard extends HTMLElement {
     const off = unavailable || state === "off";
     const name = c.name || a.friendly_name || c.entity;
     const hasMedia = !off && !!a.media_title;
-    const source = a.app_name || a.source || "";
 
     // Text
     e.title.textContent = hasMedia ? a.media_title : name;
     e.artist.textContent = hasMedia
       ? [a.media_artist || a.media_series_title, a.media_album_name].filter(Boolean).join(" – ")
       : stateLabel(hass, st);
-    e.meta.textContent = hasMedia ? [name, source].filter(Boolean).join(" · ") : off ? "" : source;
     e.artist.hidden = !e.artist.textContent;
-    e.meta.hidden = !e.meta.textContent;
 
     // Cover as full-card background
     const pic = off || c.show_artwork === false ? "" : a.entity_picture_local || a.entity_picture || "";
@@ -972,6 +1005,7 @@ class NowPlayingCard extends HTMLElement {
   _renderStations(t) {
     const el = this._els.stations;
     el.hidden = !this._config.stations;
+    this._els.frame.classList.toggle("has-stations", !el.hidden);
     if (el.hidden) return;
     const list = this._stations();
     let hint = null;
@@ -1092,10 +1126,10 @@ class NowPlayingCard extends HTMLElement {
     this._els.slider.setAttribute("aria-valuenow", String(pct));
   }
 
-  // Background colour from the cover's left edge, once the cover has loaded
+  // Background colour = the cover's main colour, once the cover has loaded
   _pickColor(url) {
     if (!url || !this._els) return;
-    const rgb = COLOR_CACHE[url] || edgeColor(this._els.img);
+    const rgb = COLOR_CACHE[url] || mainColor(this._els.img);
     if (rgb) {
       rememberColor(url, rgb);
       this._applyColor(url, rgb);
@@ -1105,7 +1139,7 @@ class NowPlayingCard extends HTMLElement {
     const probe = document.createElement("img");
     probe.crossOrigin = "anonymous";
     probe.addEventListener("load", () => {
-      const c = edgeColor(probe);
+      const c = mainColor(probe);
       if (c) rememberColor(url, c);
       this._applyColor(url, c);
     });
@@ -1124,7 +1158,8 @@ class NowPlayingCard extends HTMLElement {
     }
     const c = rgb.join(", ");
     e.bg.style.backgroundColor = `rgb(${c})`;
-    e.fade.style.backgroundImage = `linear-gradient(to right, rgb(${c}), rgba(${c}, 0))`;
+    e.fade.style.backgroundImage =
+      `linear-gradient(to right, rgb(${c}), rgba(${c}, 0.85) 25%, rgba(${c}, 0.45) 60%, rgba(${c}, 0))`;
   }
 
   _icon(el, name) {

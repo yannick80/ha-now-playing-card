@@ -47,7 +47,7 @@ It shows what is playing, with the cover on the right in full height and the res
 ## What you get
 
 - **One card instead of two.** Replaces the built-in `media-control` card plus a `tile` card with the `media-player-volume-slider` feature.
-- **Cover as background.** The cover sits on the right in full height, never stretched or cropped; the rest of the card takes the colour of the cover's left edge and changes with every track. A dark gradient keeps the text readable. Without a cover the card uses your theme's colours.
+- **Cover as background.** The cover sits on the right in full height, never stretched or cropped; the rest of the card takes the cover's main colour (for a station logo on a white ground: its brand colour), darkened for readable white text, and changes with every track. A soft gradient blends the two. Without a cover the card uses your theme's colours.
 - **Large volume slider.** Tap anywhere to jump to that volume, or drag. Vertical swipes still scroll the page. The slider keeps your value until Home Assistant confirms it, so it does not jump back.
 - **Radio stations (optional).** A fourth row with your first four radio favourites from Music Assistant, with logo and name. One tap sets a volume you choose and starts the station, so a speaker left loud after AirPlay does not blast.
 - **Only what your player can do.** Buttons the player does not support are left out.
@@ -58,12 +58,12 @@ It shows what is playing, with the cover on the right in full height and the res
 
 ## What the card shows
 
-| State | First line | Second line | Third line | Controls |
-|---|---|---|---|---|
-| Playing / paused | Title (up to two lines) | Artist – Album | Player · Source, e.g. *Office · Spotify* | previous, play/pause, next, mute, volume |
-| On, nothing playing | Player name | State, e.g. *Idle* | Source, if any | play, mute, volume |
-| Off | Player name | *Off* | – | power |
-| Unavailable | Player name | *Unavailable* | – | – |
+| State | First line | Second line | Controls |
+|---|---|---|---|
+| Playing / paused | Title (up to two lines) | Artist – Album | previous, play/pause, next, mute, volume |
+| On, nothing playing | Player name | State, e.g. *Idle* | play, mute, volume |
+| Off | Player name | *Off* | power |
+| Unavailable | Player name | *Unavailable* | – |
 
 While playing, a thin line along the bottom edge shows the progress. The current volume is shown in percent next to the slider; a muted player shows a crossed-out speaker and a faded slider.
 
@@ -136,7 +136,7 @@ entity: media_player.office
 | Option | Default | Description |
 |---|---|---|
 | `entity` | – | The `media_player` entity (required) |
-| `name` | the entity's friendly name | Player name in the third line |
+| `name` | the entity's friendly name | Player name, shown while nothing is playing |
 | `show_artwork` | `true` | Cover and matching background colour |
 | `show_progress` | `true` | Progress line along the bottom edge |
 | `stations` | – | `favorites` or a list, see [Radio stations](#radio-stations) |
@@ -155,7 +155,7 @@ show_progress: false
 
 ## Radio stations
 
-With [Music Assistant](https://www.home-assistant.io/integrations/music_assistant/), the card can show a row of radio stations below the player. It is set apart from the cover area and makes the card one row taller (four instead of three).
+With [Music Assistant](https://www.home-assistant.io/integrations/music_assistant/), the card can show a row of radio stations below the player. It is set apart from the cover area and makes the card one row taller (four instead of three); the cover area gets a little lower so the station tiles have room for large logos.
 
 ![Station row with four radio favourites, the playing one highlighted; a custom list with a name that is not a favourite](docs/preview-stations.png)
 

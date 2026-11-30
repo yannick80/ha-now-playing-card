@@ -226,12 +226,12 @@ test("card recovers from a hint once the entity appears", () => {
 
 // ------------------------------------------------------------ rendering
 
-test("playing: title, artist – album, player · app, progress, controls, volume", () => {
+test("playing: title, artist – album, progress, controls, volume; no third line", () => {
   const ctx = loadCard();
   const r = render(ctx, { entity: "media_player.buro" }, mkHass({ "media_player.buro": ["playing", PLAYING] }));
   assert.equal(r.title, "Song");
   assert.equal(r.artist, "Artist – Album");
-  assert.equal(r.meta, "Büro · Spotify");
+  assert.equal(r.q(".meta"), null, "player · source line is gone");
   assert.equal(r.hidden(".progress"), false);
   assert.match(r.q(".pfill").style.width, /^25(\.\d)?%$/);
   assert.equal(r.hidden(".prev"), false);
@@ -249,8 +249,8 @@ test("playing: title, artist – album, player · app, progress, controls, volum
 test("custom name replaces the friendly name", () => {
   const ctx = loadCard();
   const r = render(ctx, { entity: "media_player.buro", name: "Arbeitszimmer" },
-    mkHass({ "media_player.buro": ["playing", PLAYING] }));
-  assert.equal(r.meta, "Arbeitszimmer · Spotify");
+    mkHass({ "media_player.buro": ["idle", { friendly_name: "Büro" }] }));
+  assert.equal(r.title, "Arbeitszimmer");
 });
 
 test("show_artwork and show_progress can be switched off", () => {
@@ -268,7 +268,6 @@ test("off: name and state, only the power button, no volume", () => {
     mkHass({ "media_player.buro": ["off", { ...PLAYING }] }));
   assert.equal(r.title, "Büro");
   assert.equal(r.artist, "Aus");
-  assert.equal(r.hidden(".meta"), true);
   assert.equal(r.hidden(".power"), false);
   assert.equal(r.hidden(".play"), true);
   assert.equal(r.hidden(".prev"), true);
@@ -315,6 +314,22 @@ test("a broken cover falls back to the plain card", () => {
 
 // ------------------------------------------------------------ cover colour
 
+// canvas stub: getImageData returns `pixels` (flat RGBA list) as the image
+function withCanvasPixels(ctx, pixels) {
+  const make = ctx.document.createElement;
+  ctx.document.createElement = (t) => (t !== "canvas" ? make(t) : {
+    getContext: () => ({ drawImage() {}, getImageData: () => ({ data: pixels }) }),
+  });
+}
+
+function rgbOf(text) {
+  return text.match(/\d+/g).map(Number);
+}
+
+function lightness([r, g, b]) {
+  return (Math.max(r, g, b) + Math.min(r, g, b)) / 510;
+}
+
 // canvas stub: getImageData returns `pixel` for every pixel, or throws (tainted)
 function withCanvas(ctx, pixel) {
   const make = ctx.document.createElement;
@@ -334,14 +349,15 @@ function withCanvas(ctx, pixel) {
   };
 }
 
-test("the background takes the colour of the cover's left edge once it has loaded", () => {
+test("the background takes the cover's main colour once it has loaded", () => {
   const ctx = loadCard();
   withCanvas(ctx, [10, 20, 30, 255]);
   const r = render(ctx, { entity: "media_player.buro" }, mkHass({ "media_player.buro": ["playing", PLAYING] }));
   assert.equal(r.q(".bg").style.backgroundColor, undefined, "no colour before the cover has loaded");
   r.q(".img").fire("load");
   assert.equal(r.q(".bg").style.backgroundColor, "rgb(10, 20, 30)");
-  assert.equal(r.q(".fade").style.backgroundImage, "linear-gradient(to right, rgb(10, 20, 30), rgba(10, 20, 30, 0))");
+  assert.equal(r.q(".fade").style.backgroundImage,
+    "linear-gradient(to right, rgb(10, 20, 30), rgba(10, 20, 30, 0.85) 25%, rgba(10, 20, 30, 0.45) 60%, rgba(10, 20, 30, 0))");
 });
 
 test("a new cover brings a new colour; a known cover gets it immediately", () => {
@@ -353,9 +369,57 @@ test("a new cover brings a new colour; a known cover gets it immediately", () =>
   r.card.hass = mkHass({ "media_player.buro": ["playing", { ...PLAYING, entity_picture: "/b.jpg" }] });
   assert.equal(r.q(".bg").style.backgroundColor, "rgb(10, 20, 30)", "old colour stays while the new cover loads");
   r.q(".img").fire("load");
-  assert.equal(r.q(".bg").style.backgroundColor, "rgb(200, 100, 50)");
+  assert.equal(r.q(".bg").style.backgroundColor, "rgb(131, 65, 33)", "darkened for white text");
   r.card.hass = mkHass({ "media_player.buro": ["playing", PLAYING] });
   assert.equal(r.q(".bg").style.backgroundColor, "rgb(10, 20, 30)", "cached colour, no reload needed");
+});
+
+test("a logo on a white ground gives its brand colour, not white or grey", () => {
+  const ctx = loadCard();
+  const pixels = [];
+  for (let i = 0; i < 200; i++) pixels.push(255, 255, 255, 255); // white ground
+  for (let i = 0; i < 40; i++) pixels.push(200, 30, 40, 255);    // red letters
+  for (let i = 0; i < 16; i++) pixels.push(59, 130, 196, 255);   // a little blue
+  withCanvasPixels(ctx, pixels);
+  const r = render(ctx, { entity: "media_player.buro" }, mkHass({ "media_player.buro": ["playing", PLAYING] }));
+  r.q(".img").fire("load");
+  const rgb = rgbOf(r.q(".bg").style.backgroundColor);
+  assert.ok(rgb[0] > 2 * rgb[1] && rgb[0] > 2 * rgb[2], `red expected, got ${rgb}`);
+  assert.ok(lightness(rgb) <= 0.321, "dark enough for white text");
+});
+
+test("thin coloured letters in many shades still beat a large white ground", () => {
+  const ctx = loadCard();
+  const pixels = [];
+  for (let i = 0; i < 220; i++) pixels.push(255, 255, 255, 255);
+  // anti-aliased red letters: every pixel a slightly different red/pink
+  for (let i = 0; i < 36; i++) pixels.push(200 + i, 20 + i * 4, 30 + i * 4, 255);
+  withCanvasPixels(ctx, pixels);
+  const r = render(ctx, { entity: "media_player.buro" }, mkHass({ "media_player.buro": ["playing", PLAYING] }));
+  r.q(".img").fire("load");
+  const rgb = rgbOf(r.q(".bg").style.backgroundColor);
+  assert.ok(rgb[0] > 1.5 * rgb[1] && rgb[0] > 1.5 * rgb[2], `red expected, got ${rgb}`);
+});
+
+test("a few coloured specks on a grey photo do not tint the card", () => {
+  const ctx = loadCard();
+  const pixels = [];
+  for (let i = 0; i < 250; i++) pixels.push(120, 120, 120, 255);
+  for (let i = 0; i < 6; i++) pixels.push(255, 0, 0, 255);
+  withCanvasPixels(ctx, pixels);
+  const r = render(ctx, { entity: "media_player.buro" }, mkHass({ "media_player.buro": ["playing", PLAYING] }));
+  r.q(".img").fire("load");
+  assert.equal(r.q(".bg").style.backgroundColor, "rgb(82, 82, 82)", "neutral grey 120, darkened");
+});
+
+test("an all-white cover gives a neutral dark grey", () => {
+  const ctx = loadCard();
+  const pixels = [];
+  for (let i = 0; i < 256; i++) pixels.push(255, 255, 255, 255);
+  withCanvasPixels(ctx, pixels);
+  const r = render(ctx, { entity: "media_player.buro" }, mkHass({ "media_player.buro": ["playing", PLAYING] }));
+  r.q(".img").fire("load");
+  assert.equal(r.q(".bg").style.backgroundColor, "rgb(82, 82, 82)");
 });
 
 test("a late colour for a cover that is no longer shown is ignored", () => {
@@ -571,6 +635,16 @@ function stations(r) {
 function stationName(b) {
   return b.children.find((c) => c.className === "sname").textContent;
 }
+
+test("with stations the cover area shrinks to 148 px and the station row gets 98 px", async () => {
+  const ctx = loadCard();
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, mkRadioHass());
+  assert.ok(r.q(".frame").classList.contains("has-stations"));
+  assert.match(SOURCE, /\.frame\.has-stations \.root \{\s*min-height: 148px;/);
+  assert.match(SOURCE, /\.stations \{[^}]*height: 98px;/);
+  const plain = render(loadCard(), { entity: "media_player.buro" }, mkRadioHass());
+  assert.equal(plain.q(".frame").classList.contains("has-stations"), false);
+});
 
 test("without stations the strip stays hidden and the card is three rows high", () => {
   const ctx = loadCard();
