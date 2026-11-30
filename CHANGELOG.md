@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 1.4.1
+
+### Fixed
+- Station logos no longer touch the edge of their tile: each logo sits
+  complete, 2 px from the edge, on a blurred copy of itself that fills the
+  tile in the logo's own colours. Transparent parts (e.g. the stripes above
+  and below the hr3 logo) were shown white before.
+
 ## 1.4.0
 
 ### Changed
