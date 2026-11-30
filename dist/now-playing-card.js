@@ -9,7 +9,7 @@
 (function () {
 "use strict";
 
-const VERSION = "1.4.0";
+const VERSION = "1.4.1";
 const TAG = "now-playing-card";
 
 // media_player supported_features bits

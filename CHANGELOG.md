@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 1.4.1
+
 ### Fixed
 - Station logos no longer touch the edge of their tile: each logo sits
   complete, 2 px from the edge, on a blurred copy of itself that fills the
