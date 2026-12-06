@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 1.6.1
+
 ### Fixed
 - A radio station stayed highlighted after switching to AirPlay on the Sonos
   twin, because the Music Assistant player still held the paused station. A
