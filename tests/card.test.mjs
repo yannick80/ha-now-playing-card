@@ -979,9 +979,14 @@ test("stations always go to the Music Assistant player, even with Sonos selected
 test("ma_entity overrides the automatic match; nothing to match keeps one entity", () => {
   const ctx = loadCard();
   const hass = mkPairHass(["idle", {}], ["playing", RADIO], { split: true });
-  hass.states["media_player.buro_2"].attributes.friendly_name = "Anders";
+  // move the Music Assistant player to an unrelated id and name
+  hass.states["media_player.kitchen"] = { ...hass.states["media_player.buro_2"], entity_id: "media_player.kitchen" };
+  hass.states["media_player.kitchen"].attributes = { ...RADIO, friendly_name: "Anders" };
+  hass.entities["media_player.kitchen"] = hass.entities["media_player.buro_2"];
+  delete hass.states["media_player.buro_2"];
+  delete hass.entities["media_player.buro_2"];
   assert.equal(render(ctx, { entity: "media_player.buro" }, hass).title, "Büro", "no partner: own state");
-  assert.equal(render(ctx, { entity: "media_player.buro", ma_entity: "media_player.buro_2" }, hass).title, "Nachrichten");
+  assert.equal(render(ctx, { entity: "media_player.buro", ma_entity: "media_player.kitchen" }, hass).title, "Nachrichten");
   const card = new (ctx.customElements.get("now-playing-card"))();
   assert.throws(() => card.setConfig({ entity: "media_player.buro", ma_entity: "light.x" }), /ma_entity/);
 });
@@ -992,4 +997,33 @@ test("the player name stays the configured entity's while the partner is idle", 
   hass.states["media_player.buro_2"].attributes.friendly_name = "Büro";
   const r = render(ctx, { entity: "media_player.buro", name: "Office" }, hass);
   assert.equal(r.title, "Office");
+});
+
+test("Yann's setup: media_player.wohnzimmer (Music Assistant) and media_player.wohnzimmer_wohnzimmer (Sonos)", () => {
+  const radio = { ...RADIO, friendly_name: "Wohnzimmer" };
+  const mk = (sonosName, opts = {}) => {
+    const hass = mkRadioHass({ "media_player.wohnzimmer_wohnzimmer": ["idle", { friendly_name: sonosName }],
+      "media_player.wohnzimmer": ["playing", radio], "media_player.kueche": ["idle", { friendly_name: "Küche" }] });
+    hass.entities = {
+      "media_player.wohnzimmer_wohnzimmer": { platform: "sonos", device_id: "sonos1" },
+      "media_player.wohnzimmer": { platform: "music_assistant", device_id: "ma1" },
+      "media_player.kueche": { platform: "music_assistant", device_id: "ma2" },
+    };
+    hass.devices = { sonos1: { name: opts.device || "Wohnzimmer" }, ma1: { name: "Wohnzimmer" }, ma2: { name: "Küche" } };
+    return hass;
+  };
+  const ctx = loadCard();
+  // friendly name with the device name in front
+  assert.equal(render(ctx, { entity: "media_player.wohnzimmer_wohnzimmer" }, mk("Wohnzimmer Wohnzimmer")).title, "Nachrichten");
+  // a different friendly name, but the device name matches
+  assert.equal(render(ctx, { entity: "media_player.wohnzimmer_wohnzimmer" }, mk("Sonos Five")).title, "Nachrichten");
+  // nothing in the names matches, only the entity ids
+  assert.equal(render(ctx, { entity: "media_player.wohnzimmer_wohnzimmer" }, mk("Sonos Five", { device: "Sonos" })).title,
+    "Nachrichten");
+  // and from the Music Assistant side
+  const hass = mk("Wohnzimmer Wohnzimmer");
+  hass.states["media_player.wohnzimmer"] = { ...hass.states["media_player.wohnzimmer"], state: "idle" };
+  hass.states["media_player.wohnzimmer_wohnzimmer"] = { ...hass.states["media_player.wohnzimmer_wohnzimmer"],
+    state: "playing", attributes: { ...AIRPLAY, friendly_name: "Wohnzimmer Wohnzimmer" } };
+  assert.equal(render(ctx, { entity: "media_player.wohnzimmer" }, hass).title, "AirPlay Song");
 });

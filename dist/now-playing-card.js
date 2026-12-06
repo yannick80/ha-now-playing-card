@@ -165,20 +165,49 @@ function platformOf(hass, id) {
   return (e && e.platform) || "";
 }
 
-function findPartner(hass, id) {
+// Names a speaker goes by: its friendly name and its device's name, as sets
+// of words, so "Wohnzimmer Wohnzimmer" (device + entity name) = "Wohnzimmer"
+function nameKeys(hass, id) {
+  const keys = [];
+  const add = (text) => {
+    const words = norm(text).split(" ").filter(Boolean);
+    if (!words.length) return;
+    const uniq = words.filter((w, i) => words.indexOf(w) === i).sort().join(" ");
+    if (keys.indexOf(uniq) === -1) keys.push(uniq);
+  };
   const st = hass.states[id];
-  if (!st) return null;
+  add(st && st.attributes && st.attributes.friendly_name);
+  const reg = hass.entities && hass.entities[id];
+  const dev = reg && reg.device_id && hass.devices && hass.devices[reg.device_id];
+  if (dev) add(dev.name_by_user || dev.name);
+  return keys;
+}
+
+function objectId(id) {
+  return id.slice(id.indexOf(".") + 1);
+}
+
+function findPartner(hass, id) {
+  if (!hass.states[id]) return null;
   const ma = platformOf(hass, id) === "music_assistant";
   const reg = hass.entities && hass.entities[id];
   const device = reg && reg.device_id;
-  const name = norm(st.attributes && st.attributes.friendly_name);
   const candidates = Object.keys(hass.states).filter((x) => x !== id && x.indexOf("media_player.") === 0 &&
     (platformOf(hass, x) === "music_assistant") !== ma && (platformOf(hass, x) !== "" || ma));
-  const sameDevice = device ? candidates.filter((x) => hass.entities[x] && hass.entities[x].device_id === device) : [];
-  if (sameDevice.length === 1) return sameDevice[0];
-  if (!name) return null;
-  const sameName = candidates.filter((x) => norm(hass.states[x].attributes && hass.states[x].attributes.friendly_name) === name);
-  return sameName.length === 1 ? sameName[0] : null;
+  const only = (list) => (list.length === 1 ? list[0] : null);
+  // 1. same device
+  const byDevice = only(device ? candidates.filter((x) => hass.entities[x] && hass.entities[x].device_id === device) : []);
+  if (byDevice) return byDevice;
+  // 2. same name (friendly or device name, word order and repeats ignored)
+  const mine = nameKeys(hass, id);
+  const byName = only(candidates.filter((x) => nameKeys(hass, x).some((k) => mine.indexOf(k) !== -1)));
+  if (byName) return byName;
+  // 3. entity ids: media_player.wohnzimmer and media_player.wohnzimmer_wohnzimmer
+  const o = objectId(id);
+  return only(candidates.filter((x) => {
+    const p = objectId(x);
+    return p.indexOf(o + "_") === 0 || o.indexOf(p + "_") === 0;
+  }));
 }
 
 // Which of the two entities shows and gets the controls: the one that plays

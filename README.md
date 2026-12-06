@@ -194,7 +194,7 @@ A name that is not a radio favourite is shown greyed out. An entry can also brin
 
 ## One speaker, two players
 
-With Music Assistant, a Sonos (or Cast, …) speaker appears twice: once from its own integration, which sees AirPlay, Spotify Connect and the Sonos app, and once from Music Assistant, which sees what Music Assistant plays, such as radio. Pick either one; the card finds the other on the same device or by the same name and treats both as one speaker:
+With Music Assistant, a Sonos (or Cast, …) speaker appears twice: once from its own integration, which sees AirPlay, Spotify Connect and the Sonos app, and once from Music Assistant, which sees what Music Assistant plays, such as radio. Pick either one; the card finds the other on the same device, by the same name (the device name counts too) or by its entity ID (`media_player.living_room` and `media_player.living_room_living_room`) and treats both as one speaker:
 
 - It shows the one that is playing (Music Assistant if both are) and sends play, stop, skip and volume to that one, so a radio started from the card can be stopped from it, and AirPlay can be paused.
 - Radio stations always start on the Music Assistant player.
