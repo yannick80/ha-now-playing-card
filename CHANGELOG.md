@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 1.6.0
+
 ### Added
 - One speaker, two players: a speaker that exists from its own integration
   (Sonos, Cast, …) and from Music Assistant is treated as one. The card finds
