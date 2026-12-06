@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Added
+- One speaker, two players: a speaker that exists from its own integration
+  (Sonos, Cast, …) and from Music Assistant is treated as one. The card finds
+  the twin on the same device or by name (or takes `ma_entity`), shows the
+  one that is playing and sends the controls to it. Radio started from the
+  card can be stopped again, AirPlay on Sonos still shows and can be paused.
+  Stations always start on the Music Assistant player.
+
+### Changed
+- A playing radio stream gets a stop button instead of pause.
+
 ## 1.5.0
 
 ### Changed

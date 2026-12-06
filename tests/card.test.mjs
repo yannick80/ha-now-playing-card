@@ -907,3 +907,89 @@ test("a broken station logo removes both images and leaves the initials", async 
   assert.equal(logo.children.length, 0);
   assert.equal(logo.textContent, "80e");
 });
+
+// ------------------------------------------------------------ two entities, one speaker
+
+// The same speaker from Sonos and from Music Assistant, on one device
+function mkPairHass(sonos, mass, opts = {}) {
+  const hass = mkRadioHass({ "media_player.buro": sonos, "media_player.buro_2": mass });
+  hass.states["media_player.buro_2"].attributes.friendly_name = "Büro";
+  hass.states["media_player.buro"].attributes.friendly_name = "Büro";
+  hass.entities = {
+    "media_player.buro": { entity_id: "media_player.buro", platform: "sonos", device_id: opts.split ? "d1" : "d0" },
+    "media_player.buro_2": { entity_id: "media_player.buro_2", platform: "music_assistant", device_id: opts.split ? "d2" : "d0" },
+  };
+  return hass;
+}
+
+const RADIO = { ...PLAYING, media_title: "Nachrichten", media_artist: "hr3 Mittelhessen",
+  media_album_name: undefined, media_content_id: "library://radio/3", media_duration: undefined };
+const AIRPLAY = { ...PLAYING, media_title: "AirPlay Song", media_artist: "Someone", source: "AirPlay" };
+
+test("Sonos selected, Music Assistant plays radio: the card shows and controls the Music Assistant player", () => {
+  const ctx = loadCard();
+  const hass = mkPairHass(["idle", { volume_level: 0.4 }], ["playing", RADIO]);
+  const r = render(ctx, { entity: "media_player.buro" }, hass);
+  assert.equal(r.title, "Nachrichten");
+  assert.equal(r.q(".play").getAttribute("aria-label"), "Stopp", "a radio stream is stopped, not paused");
+  r.q(".play").fire("click");
+  const last = hass.calls[hass.calls.length - 1];
+  assert.equal(last.service, "media_stop");
+  assert.equal(last.data.entity_id, "media_player.buro_2");
+});
+
+test("Sonos selected, AirPlay plays on Sonos: the card shows and controls the Sonos player", () => {
+  const ctx = loadCard();
+  const hass = mkPairHass(["playing", AIRPLAY], ["idle", { volume_level: 0.4 }]);
+  const r = render(ctx, { entity: "media_player.buro" }, hass);
+  assert.equal(r.title, "AirPlay Song");
+  assert.equal(r.hidden(".prev"), false);
+  r.q(".play").fire("click");
+  const last = hass.calls[hass.calls.length - 1];
+  assert.equal(last.service, "media_pause");
+  assert.equal(last.data.entity_id, "media_player.buro");
+});
+
+test("Music Assistant selected works the same way round, partner found by name on another device", () => {
+  const ctx = loadCard();
+  const hass = mkPairHass(["playing", AIRPLAY], ["idle", {}], { split: true });
+  const r = render(ctx, { entity: "media_player.buro_2" }, hass);
+  assert.equal(r.title, "AirPlay Song");
+});
+
+test("both report playing (Sonos plays the Music Assistant stream): Music Assistant wins", () => {
+  const ctx = loadCard();
+  const hass = mkPairHass(["playing", { ...PLAYING, media_title: "stream" }], ["playing", RADIO]);
+  const r = render(ctx, { entity: "media_player.buro" }, hass);
+  assert.equal(r.title, "Nachrichten");
+});
+
+test("stations always go to the Music Assistant player, even with Sonos selected", async () => {
+  const ctx = loadCard();
+  const hass = mkPairHass(["playing", AIRPLAY], ["idle", {}]);
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites", station_volume: 20 }, hass);
+  await flush();
+  stations(r)[0].fire("click");
+  await flush();
+  const calls = hass.calls.filter((c) => c.service === "volume_set" || c.service === "play_media");
+  assert.equal(calls[0].data.entity_id, "media_player.buro_2");
+  assert.equal(calls[1].target.entity_id, "media_player.buro_2");
+});
+
+test("ma_entity overrides the automatic match; nothing to match keeps one entity", () => {
+  const ctx = loadCard();
+  const hass = mkPairHass(["idle", {}], ["playing", RADIO], { split: true });
+  hass.states["media_player.buro_2"].attributes.friendly_name = "Anders";
+  assert.equal(render(ctx, { entity: "media_player.buro" }, hass).title, "Büro", "no partner: own state");
+  assert.equal(render(ctx, { entity: "media_player.buro", ma_entity: "media_player.buro_2" }, hass).title, "Nachrichten");
+  const card = new (ctx.customElements.get("now-playing-card"))();
+  assert.throws(() => card.setConfig({ entity: "media_player.buro", ma_entity: "light.x" }), /ma_entity/);
+});
+
+test("the player name stays the configured entity's while the partner is idle", () => {
+  const ctx = loadCard();
+  const hass = mkPairHass(["idle", {}], ["idle", {}]);
+  hass.states["media_player.buro_2"].attributes.friendly_name = "Büro";
+  const r = render(ctx, { entity: "media_player.buro", name: "Office" }, hass);
+  assert.equal(r.title, "Office");
+});
