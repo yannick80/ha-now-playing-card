@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Fixed
+- A radio station stayed highlighted after switching to AirPlay on the Sonos
+  twin, because the Music Assistant player still held the paused station. A
+  station is now only highlighted while the Music Assistant player is the one
+  the card shows.
+
 ## 1.6.0
 
 ### Added
