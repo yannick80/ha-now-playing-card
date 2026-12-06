@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 1.5.0
+
 ### Changed
 - Play/pause, previous and next moved from the cover to the bottom row, left
   of the volume slider. Play/pause is larger (48 px), the other buttons 40 px,
