@@ -1027,3 +1027,16 @@ test("Yann's setup: media_player.wohnzimmer (Music Assistant) and media_player.w
     state: "playing", attributes: { ...AIRPLAY, friendly_name: "Wohnzimmer Wohnzimmer" } };
   assert.equal(render(ctx, { entity: "media_player.wohnzimmer" }, hass).title, "AirPlay Song");
 });
+
+test("switching to AirPlay on Sonos clears the station highlight (Music Assistant still holds the radio)", async () => {
+  const ctx = loadCard();
+  const hass = mkPairHass(["playing", AIRPLAY], ["paused", RADIO]);
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, hass);
+  await flush();
+  assert.equal(r.title, "AirPlay Song");
+  assert.deepEqual(stations(r).map((b) => b.classList.contains("active")), [false, false, false, false]);
+  // radio playing again: highlighted
+  r.card.hass = mkPairHass(["idle", {}], ["playing", RADIO]);
+  await flush();
+  assert.deepEqual(stations(r).map((b) => b.classList.contains("active")), [false, false, false, true]);
+});

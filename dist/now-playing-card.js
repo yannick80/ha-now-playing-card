@@ -9,7 +9,7 @@
 (function () {
 "use strict";
 
-const VERSION = "1.6.0";
+const VERSION = "1.6.1";
 const TAG = "now-playing-card";
 
 // media_player supported_features bits
@@ -1254,7 +1254,11 @@ class NowPlayingCard extends HTMLElement {
   _activeStation(list) {
     if (!list || !list.length) return null;
     if (this._pendingStation && Date.now() - this._pendingStation.ts < PENDING_STATION) return this._pendingStation.id;
-    const hit = this._matchStation(list, this._hass.states[this._maEntity()]);
+    // The Music Assistant player keeps its radio (paused) while the speaker
+    // plays something else, e.g. AirPlay on the Sonos twin: no highlight then
+    const ma = this._maEntity();
+    if (this._activeId() !== ma) return null;
+    const hit = this._matchStation(list, this._hass.states[ma]);
     return hit ? hit.media_id : null;
   }
 
