@@ -63,6 +63,12 @@ README.md, CHANGELOG.md, LICENSE
   `music_assistant.play_media` with `target`. Active station by
   `media_content_id` = uri, else by name. The editor's `show_stations` switch
   is never written to the config (`formData` / `configFromForm`).
+- Two entities, one speaker: `_pair()` = `entity` + partner (`ma_entity`,
+  else `findPartner`: other side of the music_assistant platform line via
+  `hass.entities`, same device_id, else same name (friendly or device name as
+  word sets), else entity ids `x` / `x_…`; each step only if unique).
+  `pickActive`: playing > paused, with title +1, tie -> MA. State, controls,
+  more-info go to the active one; name from `entity`; stations to the MA one.
 - Station row shares the cover colour (`.frame.art`, colour synced from
   `.bg`), darker by an overlay; no divider, no background of its own.
 - Station logos: `.lbg` (blurred, scaled copy) behind `.lfg` (contain,

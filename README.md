@@ -116,7 +116,7 @@ While playing, a thin line along the bottom edge shows the progress. The current
 2. Copy it to `config/www/now-playing-card.js` (the `www` folder next to `configuration.yaml`; create it if it does not exist).
 3. Go to **Settings** > **Dashboards**, select the three dots, then **Resources**.
    (No **Resources** entry? Turn on **Advanced mode** in your user profile first.)
-4. Select **Add resource**, enter `/local/now-playing-card.js?v=1.5.0`, choose **JavaScript module** and select **Create**.
+4. Select **Add resource**, enter `/local/now-playing-card.js?v=1.6.0`, choose **JavaScript module** and select **Create**.
    Raise the `?v=` number after each update so browsers load the new file.
 5. Reload the browser.
 <!-- ha-marketplace:exclude-end -->
@@ -145,6 +145,7 @@ entity: media_player.office
 | `stations` | – | `favorites` or a list, see [Radio stations](#radio-stations) |
 | `station_volume` | – | Volume in % set when a station is tapped; the editor suggests 20 |
 | `music_assistant` | found automatically | Config entry ID of the Music Assistant instance, if you run more than one |
+| `ma_entity` | found automatically | The Music Assistant player of the same speaker, see [One speaker, two players](#one-speaker-two-players) |
 
 ### Full example
 
@@ -174,7 +175,7 @@ station_volume: 20              # volume in % when you tap a station
 - **Which stations:** your radio favourites in Music Assistant, sorted by name. Mark a station as favourite in Music Assistant (heart) to get it into the row.
 - **Tapping a station** first sets the volume to `station_volume`, then starts the station with `music_assistant.play_media` on the card's player. Without `station_volume` the volume stays as it is.
 - **The playing station** is highlighted.
-- **The player must be a Music Assistant player** (integration *Music Assistant*). A speaker that also appears through its own integration (Sonos, Cast, …) has a second entity from Music Assistant; use that one.
+- **Stations always play through Music Assistant.** If you picked the speaker's own player (Sonos, Cast, …), the card uses its Music Assistant twin, see below.
 
 ### Choosing stations in YAML
 
@@ -190,6 +191,21 @@ station_volume: 20
 ```
 
 A name that is not a radio favourite is shown greyed out. An entry can also bring its own `media_id` (any Music Assistant URI) and `image`; then it does not have to be a favourite.
+
+## One speaker, two players
+
+With Music Assistant, a Sonos (or Cast, …) speaker appears twice: once from its own integration, which sees AirPlay, Spotify Connect and the Sonos app, and once from Music Assistant, which sees what Music Assistant plays, such as radio. Pick either one; the card finds the other on the same device, by the same name (the device name counts too) or by its entity ID (`media_player.living_room` and `media_player.living_room_living_room`) and treats both as one speaker:
+
+- It shows the one that is playing (Music Assistant if both are) and sends play, stop, skip and volume to that one, so a radio started from the card can be stopped from it, and AirPlay can be paused.
+- Radio stations always start on the Music Assistant player.
+
+If the card does not find the twin (different names and devices), set it in the editor under **Music Assistant player** or in YAML:
+
+```yaml
+type: custom:now-playing-card
+entity: media_player.office          # Sonos
+ma_entity: media_player.office_2     # the same speaker in Music Assistant
+```
 
 ## Tips
 
@@ -227,7 +243,7 @@ The card only shows controls the player reports in its `supported_features`. The
 
 ### The card still shows the old version after an update
 
-Reload the browser with the cache cleared. The browser console (F12) shows the loaded version as `now-playing-card 1.5.0`.
+Reload the browser with the cache cleared. The browser console (F12) shows the loaded version as `now-playing-card 1.6.0`.
 
 ## Getting help
 

@@ -9,7 +9,7 @@
 (function () {
 "use strict";
 
-const VERSION = "1.5.0";
+const VERSION = "1.6.0";
 const TAG = "now-playing-card";
 
 // media_player supported_features bits
@@ -63,6 +63,7 @@ const STRINGS = {
       show_stations: "Radio stations (Music Assistant favourites)",
       station_volume: "Volume when switching station",
       music_assistant: "Music Assistant instance (optional)",
+      ma_entity: "Music Assistant player for the same speaker (optional, found automatically)",
     },
   },
   de: {
@@ -90,6 +91,7 @@ const STRINGS = {
       show_stations: "Radiosender (Music-Assistant-Favoriten)",
       station_volume: "Lautstärke beim Senderwechsel",
       music_assistant: "Music-Assistant-Instanz (optional)",
+      ma_entity: "Music-Assistant-Player desselben Lautsprechers (optional, wird automatisch gefunden)",
     },
   },
 };
@@ -151,6 +153,84 @@ function isRadio(attrs) {
   const id = String(attrs.media_content_id || "");
   const type = String(attrs.media_content_type || "").toLowerCase();
   return /:\/\/radio\//i.test(id) || type === "radio" || type === "channel";
+}
+
+// The same speaker often exists twice: once from its own integration (Sonos,
+// Cast, …), which knows AirPlay and the like, and once from Music Assistant,
+// which knows what Music Assistant plays (radio). Its partner is a
+// media_player on the other side of that line, on the same device or with the
+// same name.
+function platformOf(hass, id) {
+  const e = hass.entities && hass.entities[id];
+  return (e && e.platform) || "";
+}
+
+// Names a speaker goes by: its friendly name and its device's name, as sets
+// of words, so "Wohnzimmer Wohnzimmer" (device + entity name) = "Wohnzimmer"
+function nameKeys(hass, id) {
+  const keys = [];
+  const add = (text) => {
+    const words = norm(text).split(" ").filter(Boolean);
+    if (!words.length) return;
+    const uniq = words.filter((w, i) => words.indexOf(w) === i).sort().join(" ");
+    if (keys.indexOf(uniq) === -1) keys.push(uniq);
+  };
+  const st = hass.states[id];
+  add(st && st.attributes && st.attributes.friendly_name);
+  const reg = hass.entities && hass.entities[id];
+  const dev = reg && reg.device_id && hass.devices && hass.devices[reg.device_id];
+  if (dev) add(dev.name_by_user || dev.name);
+  return keys;
+}
+
+function objectId(id) {
+  return id.slice(id.indexOf(".") + 1);
+}
+
+function findPartner(hass, id) {
+  if (!hass.states[id]) return null;
+  const ma = platformOf(hass, id) === "music_assistant";
+  const reg = hass.entities && hass.entities[id];
+  const device = reg && reg.device_id;
+  const candidates = Object.keys(hass.states).filter((x) => x !== id && x.indexOf("media_player.") === 0 &&
+    (platformOf(hass, x) === "music_assistant") !== ma && (platformOf(hass, x) !== "" || ma));
+  const only = (list) => (list.length === 1 ? list[0] : null);
+  // 1. same device
+  const byDevice = only(device ? candidates.filter((x) => hass.entities[x] && hass.entities[x].device_id === device) : []);
+  if (byDevice) return byDevice;
+  // 2. same name (friendly or device name, word order and repeats ignored)
+  const mine = nameKeys(hass, id);
+  const byName = only(candidates.filter((x) => nameKeys(hass, x).some((k) => mine.indexOf(k) !== -1)));
+  if (byName) return byName;
+  // 3. entity ids: media_player.wohnzimmer and media_player.wohnzimmer_wohnzimmer
+  const o = objectId(id);
+  return only(candidates.filter((x) => {
+    const p = objectId(x);
+    return p.indexOf(o + "_") === 0 || o.indexOf(p + "_") === 0;
+  }));
+}
+
+// Which of the two entities shows and gets the controls: the one that plays
+// (with a title before one without, Music Assistant on a tie), then the one
+// that is paused, else the configured one.
+function pickActive(hass, ids, maId) {
+  const rank = (id) => {
+    const st = hass.states[id];
+    if (!st) return -1;
+    const a = st.attributes || {};
+    let r = 0;
+    if (st.state === "playing" || st.state === "buffering") r = 4;
+    else if (st.state === "paused") r = 2;
+    if (r && a.media_title) r += 1;
+    return r;
+  };
+  let best = ids[0];
+  ids.forEach((id) => {
+    const r = rank(id);
+    const b = rank(best);
+    if (r > b || (r === b && r > 0 && id === maId)) best = id;
+  });
+  return best;
 }
 
 function clamp01(v) {
@@ -711,6 +791,9 @@ class NowPlayingCard extends HTMLElement {
     if (config.entity && String(config.entity).indexOf("media_player.") !== 0) {
       throw new Error("'entity' must be a media_player entity");
     }
+    if (config.ma_entity && String(config.ma_entity).indexOf("media_player.") !== 0) {
+      throw new Error("'ma_entity' must be a media_player entity");
+    }
     if (config.stations && config.stations !== "favorites" && config.stations !== true && !Array.isArray(config.stations)) {
       throw new Error("'stations' must be a list or 'favorites'");
     }
@@ -895,19 +978,48 @@ class NowPlayingCard extends HTMLElement {
 
   _call(service, data) {
     if (!this._hass || !this._config || !this._config.entity) return;
-    const p = this._hass.callService("media_player", service, { entity_id: this._config.entity, ...(data || {}) });
+    const p = this._hass.callService("media_player", service, { entity_id: this._activeId(), ...(data || {}) });
     if (p && p.catch) p.catch((e) => console.error(`${TAG}: ${service} failed`, e));
   }
 
   _moreInfo() {
     if (!this._config || !this._config.entity) return;
     this.dispatchEvent(new CustomEvent("hass-more-info", {
-      detail: { entityId: this._config.entity }, bubbles: true, composed: true,
+      detail: { entityId: this._activeId() }, bubbles: true, composed: true,
     }));
   }
 
   _stateObj() {
-    return this._hass && this._config && this._config.entity ? this._hass.states[this._config.entity] : undefined;
+    return this._hass && this._config && this._config.entity ? this._hass.states[this._activeId()] : undefined;
+  }
+
+  // The configured entity and, if there is one, its Music Assistant / own-
+  // integration partner (`ma_entity`, else found by device or name)
+  _pair() {
+    const hass = this._hass;
+    const c = this._config;
+    const key = c.entity + "|" + (c.ma_entity || "");
+    if (this._pairKey !== key || !this._pairIds) {
+      let partner = c.ma_entity && c.ma_entity !== c.entity ? c.ma_entity : null;
+      if (!partner && c.ma_entity !== c.entity) {
+        try {
+          partner = findPartner(hass, c.entity);
+        } catch (e) {
+          partner = null;
+        }
+      }
+      // retry the lookup while the entity is still missing
+      if (hass.states[c.entity]) this._pairKey = key;
+      this._pairIds = partner ? [c.entity, partner] : [c.entity];
+      const isMa = (id) => id === c.ma_entity || platformOf(hass, id) === "music_assistant";
+      this._maId = c.ma_entity || this._pairIds.filter(isMa)[0] || c.entity;
+    }
+    return this._pairIds;
+  }
+
+  _activeId() {
+    const ids = this._pair().filter((id) => this._hass.states[id]);
+    return ids.length ? pickActive(this._hass, ids, this._maId) : this._config.entity;
   }
 
   // ----------------------------------------------------------------- update
@@ -921,7 +1033,8 @@ class NowPlayingCard extends HTMLElement {
       this._showWarning(t.no_entity);
       return;
     }
-    const st = hass.states[c.entity];
+    this._pair();
+    const st = hass.states[c.entity] ? hass.states[this._activeId()] : undefined;
     if (!st) {
       this._showWarning(fmt(t.not_found, { entity: c.entity }));
       return;
@@ -933,7 +1046,8 @@ class NowPlayingCard extends HTMLElement {
     this._renderStations(t);
     const unavailable = state === "unavailable" || state === "unknown";
     const off = unavailable || state === "off";
-    const name = c.name || a.friendly_name || c.entity;
+    const own = hass.states[c.entity].attributes || {};
+    const name = c.name || own.friendly_name || a.friendly_name || c.entity;
     const hasMedia = !off && !!a.media_title;
 
     // Text
@@ -965,10 +1079,13 @@ class NowPlayingCard extends HTMLElement {
     if (showProgress) this._renderProgress(st);
 
     // Controls
+    const radio = hasMedia && (isRadio(a) || this._playingStation(st));
     let action = null;
     if (!off) {
       if (state === "playing" || state === "buffering") {
-        if (supports(st, F.PAUSE)) action = "pause";
+        // a live stream is stopped, not paused (a paused stream would lag behind)
+        if (radio && supports(st, F.STOP)) action = "stop";
+        else if (supports(st, F.PAUSE)) action = "pause";
         else if (supports(st, F.STOP)) action = "stop";
       } else if (supports(st, F.PLAY)) {
         action = "play";
@@ -981,7 +1098,6 @@ class NowPlayingCard extends HTMLElement {
       e.play.setAttribute("aria-label", t[action]);
     }
     e.power.hidden = !(state === "off" && supports(st, F.TURN_ON));
-    const radio = hasMedia && (isRadio(a) || this._playingStation(st));
     // Skipping needs something to skip: not while idle, not on a radio stream
     const skip = hasMedia && !radio;
     e.prev.hidden = !skip || !supports(st, F.PREVIOUS_TRACK);
@@ -1009,7 +1125,8 @@ class NowPlayingCard extends HTMLElement {
   }
 
   _maEntity() {
-    return this._config.ma_entity || this._config.entity;
+    this._pair();
+    return this._maId;
   }
 
   _loadFavorites() {
@@ -1348,6 +1465,7 @@ class NowPlayingCardEditor extends HTMLElement {
     const schema = [
       { name: "entity", required: true, selector: { entity: { domain: "media_player" } } },
       { name: "name", selector: { text: {} } },
+      { name: "ma_entity", selector: { entity: { domain: "media_player", integration: "music_assistant" } } },
       {
         type: "grid",
         name: "",
