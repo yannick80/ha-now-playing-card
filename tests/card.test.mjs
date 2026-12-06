@@ -304,6 +304,57 @@ test("buttons follow supported_features", () => {
   assert.equal(r.q(".play").getAttribute("aria-label"), "Stopp");
 });
 
+test("controls sit in the bottom bar next to the volume, not on the cover", () => {
+  const head = SOURCE.match(/<div class="head">[\s\S]*?\n    <\/div>\n/)[0];
+  assert.doesNotMatch(head, /class="controls"/);
+  const bar = SOURCE.match(/<div class="bar">[\s\S]*?\n    <\/div>\n/)[0];
+  assert.match(bar, /class="controls"[\s\S]*class="volume"/);
+  assert.match(bar, /<div class="slider"[^>]*><div class="sfill"><\/div><div class="pct"><\/div><\/div>/,
+    "percent inside the slider, so the slider keeps its width");
+});
+
+test("the play button is 48 px, the other buttons 40 px", () => {
+  assert.match(SOURCE, /\.btn\.main \{\s*width: 48px;\s*height: 48px;/);
+  assert.match(SOURCE, /\n  \.btn \{[^}]*width: 40px;\s*height: 40px;/);
+});
+
+test("radio stream: no previous/next, play/pause stays", () => {
+  const ctx = loadCard();
+  const radio = { ...PLAYING, media_content_id: "library://radio/3", media_duration: undefined };
+  let r = render(ctx, { entity: "media_player.buro" }, mkHass({ "media_player.buro": ["playing", radio] }));
+  assert.equal(r.hidden(".prev"), true);
+  assert.equal(r.hidden(".next"), true);
+  assert.equal(r.hidden(".play"), false);
+  r = render(ctx, { entity: "media_player.buro" },
+    mkHass({ "media_player.buro": ["paused", { ...PLAYING, media_content_id: "tunein--x://radio/s1" }] }));
+  assert.equal(r.hidden(".prev"), true, "paused radio too, other providers too");
+  r = render(ctx, { entity: "media_player.buro" },
+    mkHass({ "media_player.buro": ["playing", { ...PLAYING, media_content_type: "channel" }] }));
+  assert.equal(r.hidden(".next"), true, "content type channel");
+  r = render(ctx, { entity: "media_player.buro" },
+    mkHass({ "media_player.buro": ["playing", { ...PLAYING, media_content_id: "library://track/7" }] }));
+  assert.equal(r.hidden(".prev"), false, "a track keeps previous/next");
+  assert.equal(r.hidden(".next"), false);
+});
+
+test("idle without media: play, but nothing to skip", () => {
+  const ctx = loadCard();
+  const r = render(ctx, { entity: "media_player.buro" },
+    mkHass({ "media_player.buro": ["idle", { friendly_name: "Büro", volume_level: 0.5 }] }));
+  assert.equal(r.hidden(".play"), false);
+  assert.equal(r.hidden(".prev"), true);
+  assert.equal(r.hidden(".next"), true);
+});
+
+test("off and unavailable: the bottom bar only holds what is left", () => {
+  const ctx = loadCard();
+  const off = render(ctx, { entity: "media_player.buro" }, mkHass({ "media_player.buro": ["off", { ...PLAYING }] }));
+  assert.equal(off.hidden(".bar"), false, "power button");
+  const gone = render(ctx, { entity: "media_player.buro" },
+    mkHass({ "media_player.buro": ["unavailable", { friendly_name: "Büro" }] }));
+  assert.equal(gone.hidden(".bar"), true);
+});
+
 test("a broken cover falls back to the plain card", () => {
   const ctx = loadCard();
   const r = render(ctx, { entity: "media_player.buro" }, mkHass({ "media_player.buro": ["playing", PLAYING] }));
@@ -773,6 +824,37 @@ test("the playing station is highlighted by its uri", async () => {
   const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, hass);
   await flush();
   assert.deepEqual(stations(r).map((b) => b.classList.contains("active")), [false, false, true, false]);
+});
+
+test("a station from the list playing without a radio uri also hides previous/next", async () => {
+  const ctx = loadCard();
+  const hass = mkRadioHass({ "media_player.buro": ["playing",
+    { ...PLAYING, media_title: "Nachrichten", media_artist: "hr3 Mittelhessen", media_content_id: "x-rincon:123" }] });
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, hass);
+  await flush();
+  assert.equal(r.hidden(".prev"), true);
+  assert.equal(r.hidden(".next"), true);
+  const plain = render(loadCard(), { entity: "media_player.buro" }, mkHass({ "media_player.buro": ["playing",
+    { ...PLAYING, media_artist: "hr3 Mittelhessen", media_content_id: "x-rincon:123" }] }));
+  assert.equal(plain.hidden(".prev"), false, "without a station list the name means nothing");
+});
+
+test("the station row shares the cover colour instead of a strip of its own", async () => {
+  const ctx = loadCard();
+  withCanvas(ctx, [10, 20, 30, 255]);
+  const hass = mkRadioHass();
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, hass);
+  await flush();
+  assert.ok(r.q(".frame").classList.contains("art"));
+  r.q(".img").fire("load");
+  assert.equal(r.q(".frame").style.backgroundColor, "rgb(10, 20, 30)");
+  const css = SOURCE.match(/\n  \.stations \{[^}]*\}/)[0];
+  assert.doesNotMatch(css, /border-top|background/, "no divider, no background of its own");
+  r.card.hass = mkRadioHass({ "media_player.buro": ["off", { ...PLAYING }] });
+  assert.equal(r.q(".frame").classList.contains("art"), false);
+  assert.equal(r.q(".frame").style.backgroundColor, "", "theme background while there is no cover");
+  r.card.hass = mkRadioHass();
+  assert.equal(r.q(".frame").style.backgroundColor, "rgb(10, 20, 30)", "colour back with the same cover");
 });
 
 test("setConfig rejects stations that are neither a list nor favorites", () => {

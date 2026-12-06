@@ -144,6 +144,15 @@ function mediaPosition(stateObj, now) {
   return Math.max(0, pos);
 }
 
+// A live radio stream: Music Assistant URIs look like provider://radio/id;
+// other integrations report the content type. Previous/next make no sense
+// there.
+function isRadio(attrs) {
+  const id = String(attrs.media_content_id || "");
+  const type = String(attrs.media_content_type || "").toLowerCase();
+  return /:\/\/radio\//i.test(id) || type === "radio" || type === "channel";
+}
+
 function clamp01(v) {
   return Math.min(1, Math.max(0, v));
 }
@@ -296,10 +305,24 @@ const STYLE = `
     align-items: stretch;
     box-sizing: border-box;
     height: 98px;
-    padding: 8px 8px 9px;
-    border-top: 1px solid var(--divider-color, rgba(0, 0, 0, 0.12));
-    background-color: var(--ha-card-background, var(--card-background-color, #ffffff));
-    background-image: linear-gradient(rgba(127, 127, 127, 0.08), rgba(127, 127, 127, 0.08));
+    padding: 4px 8px 9px;
+  }
+  /* With a cover the whole card takes its colour, the station row included,
+     a little darker than the cover area, so it does not look like a strip of
+     another card glued below. */
+  .frame.art {
+    background-color: #333333;
+  }
+  .frame.art .stations {
+    background-image: linear-gradient(to right, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.3));
+  }
+  .frame.art .station,
+  .frame.art .stations .hint {
+    color: rgba(255, 255, 255, 0.8);
+  }
+  .frame.art .station.active {
+    background: rgba(255, 255, 255, 0.18);
+    color: #ffffff;
   }
   .station {
     flex: 1 1 0;
@@ -395,6 +418,9 @@ const STYLE = `
     .station:not(.active):not(:disabled):hover {
       background: rgba(127, 127, 127, 0.15);
     }
+    .frame.art .station:not(.active):not(:disabled):hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
   }
   /* Fixed height of 3 grid rows, so the card does not jump when a title
      changes between one and two lines; the volume row stays at the bottom. */
@@ -445,22 +471,33 @@ const STYLE = `
     text-overflow: ellipsis;
     color: var(--secondary-text-color, #727272);
   }
-  .root.art .artist,
-  .root.art .pct {
+  .root.art .artist {
     color: rgba(255, 255, 255, 0.8);
+  }
+  .root.art .pct {
+    color: #ffffff;
   }
   .artist {
     font-size: 14px;
     line-height: 20px;
   }
+  /* Bottom bar: playback controls on the left, then mute and the slider.
+     Nothing sits on the cover's visible part above it. */
+  .bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    height: 48px;
+    margin-top: 8px;
+  }
   .controls {
     flex: 0 0 auto;
     display: flex;
     align-items: center;
-    margin-left: 8px;
+    margin-right: 10px;
   }
   .controls .btn {
-    margin-left: 2px;
+    margin-right: 2px;
   }
   .btn {
     box-sizing: border-box;
@@ -468,8 +505,8 @@ const STYLE = `
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     padding: 0;
     border: none;
     border-radius: 50%;
@@ -496,15 +533,16 @@ const STYLE = `
     opacity: 0.4;
     cursor: default;
   }
+  /* 48 px: easy to hit with a finger on a wall display */
   .btn.main {
-    width: 40px;
-    height: 40px;
+    width: 48px;
+    height: 48px;
     background: var(--primary-color, #03a9f4);
     color: var(--text-primary-color, #ffffff);
   }
   .btn.main svg {
-    width: 26px;
-    height: 26px;
+    width: 30px;
+    height: 30px;
   }
   @media (hover: hover) {
     .btn:not(.main):not(:disabled):hover {
@@ -512,10 +550,10 @@ const STYLE = `
     }
   }
   .volume {
-    flex: 0 0 auto;
+    flex: 1 1 auto;
+    min-width: 0;
     display: flex;
     align-items: center;
-    margin-top: 10px;
   }
   .volume .btn {
     margin-right: 6px;
@@ -571,14 +609,16 @@ const STYLE = `
     opacity: 0.4;
     cursor: default;
   }
+  /* Percent inside the slider, at its right end */
   .pct {
-    flex: 0 0 auto;
-    width: 44px;
-    margin-left: 6px;
-    text-align: right;
-    font-size: 14px;
-    color: var(--secondary-text-color, #727272);
+    position: absolute;
+    top: 0;
+    right: 10px;
+    line-height: 40px;
+    font-size: 13px;
+    color: var(--primary-text-color, #212121);
     font-variant-numeric: tabular-nums;
+    pointer-events: none;
   }
   .progress {
     position: absolute;
@@ -618,17 +658,18 @@ const TEMPLATE = `
         <div class="title"></div>
         <div class="artist"></div>
       </div>
+    </div>
+    <div class="bar">
       <div class="controls">
         <button class="btn power" type="button">${svg(ICONS.power)}</button>
         <button class="btn prev" type="button">${svg(ICONS.prev)}</button>
         <button class="btn main play" type="button"></button>
         <button class="btn next" type="button">${svg(ICONS.next)}</button>
       </div>
-    </div>
-    <div class="volume">
-      <button class="btn mute" type="button"></button>
-      <div class="slider" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100"><div class="sfill"></div></div>
-      <div class="pct"></div>
+      <div class="volume">
+        <button class="btn mute" type="button"></button>
+        <div class="slider" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100"><div class="sfill"></div><div class="pct"></div></div>
+      </div>
     </div>
   </div>
   <div class="progress"><div class="pfill"></div></div>
@@ -638,7 +679,7 @@ const TEMPLATE = `
 </ha-card>`;
 
 const PARTS = ["bg", "img", "fade", "root", "info", "title", "artist", "controls", "power", "prev", "play", "next",
-  "volume", "mute", "slider", "sfill", "pct", "progress", "pfill", "stations", "frame"];
+  "volume", "mute", "slider", "sfill", "pct", "progress", "pfill", "stations", "frame", "bar"];
 
 class NowPlayingCard extends HTMLElement {
   static getConfigElement() {
@@ -889,6 +930,7 @@ class NowPlayingCard extends HTMLElement {
     const e = this._els;
     const a = st.attributes || {};
     const state = st.state;
+    this._renderStations(t);
     const unavailable = state === "unavailable" || state === "unknown";
     const off = unavailable || state === "off";
     const name = c.name || a.friendly_name || c.entity;
@@ -911,6 +953,8 @@ class NowPlayingCard extends HTMLElement {
       if (COLOR_CACHE[url]) this._applyColor(url, COLOR_CACHE[url]);
     }
     e.bg.hidden = !art;
+    e.frame.classList.toggle("art", art);
+    this._syncFrameColor();
     e.root.classList.toggle("art", art);
     e.progress.classList.toggle("art", art);
 
@@ -937,8 +981,11 @@ class NowPlayingCard extends HTMLElement {
       e.play.setAttribute("aria-label", t[action]);
     }
     e.power.hidden = !(state === "off" && supports(st, F.TURN_ON));
-    e.prev.hidden = off || !supports(st, F.PREVIOUS_TRACK);
-    e.next.hidden = off || !supports(st, F.NEXT_TRACK);
+    const radio = hasMedia && (isRadio(a) || this._playingStation(st));
+    // Skipping needs something to skip: not while idle, not on a radio stream
+    const skip = hasMedia && !radio;
+    e.prev.hidden = !skip || !supports(st, F.PREVIOUS_TRACK);
+    e.next.hidden = !skip || !supports(st, F.NEXT_TRACK);
     e.power.setAttribute("aria-label", t.power);
     e.prev.setAttribute("aria-label", t.prev);
     e.next.setAttribute("aria-label", t.next);
@@ -947,8 +994,7 @@ class NowPlayingCard extends HTMLElement {
     // Volume (hidden while off or unknown – a dead slider is just noise)
     e.volume.hidden = off || !supports(st, F.VOLUME_SET) || typeof a.volume_level !== "number";
     if (!e.volume.hidden) this._renderVolume(st, off, t);
-
-    this._renderStations(t);
+    e.bar.hidden = e.controls.hidden && e.volume.hidden;
   }
 
   // ---------------------------------------------------------------- stations
@@ -1024,8 +1070,10 @@ class NowPlayingCard extends HTMLElement {
     const el = this._els.stations;
     el.hidden = !this._config.stations;
     this._els.frame.classList.toggle("has-stations", !el.hidden);
+    this._stationList = null;
     if (el.hidden) return;
     const list = this._stations();
+    this._stationList = list || null;
     let hint = null;
     if (list === undefined) hint = this._favState === "error" ? t.stations_error : t.stations_loading;
     else if (!list.length) hint = t.stations_empty;
@@ -1089,12 +1137,21 @@ class NowPlayingCard extends HTMLElement {
   _activeStation(list) {
     if (!list || !list.length) return null;
     if (this._pendingStation && Date.now() - this._pendingStation.ts < PENDING_STATION) return this._pendingStation.id;
-    const st = this._hass.states[this._maEntity()];
-    if (!st || ["off", "unavailable", "unknown"].indexOf(st.state) !== -1) return null;
+    const hit = this._matchStation(list, this._hass.states[this._maEntity()]);
+    return hit ? hit.media_id : null;
+  }
+
+  // The station of the list that the player reports, by uri or by name
+  _matchStation(list, st) {
+    if (!list || !list.length || !st || ["off", "unavailable", "unknown"].indexOf(st.state) !== -1) return null;
     const a = st.attributes || {};
     const names = [a.media_channel, a.media_album_name, a.media_artist, a.media_title].filter(Boolean).map(norm);
-    const hit = list.find((x) => x.media_id === a.media_content_id || names.indexOf(norm(x.name)) !== -1);
-    return hit ? hit.media_id : null;
+    return list.find((x) => !x.missing && (x.media_id === a.media_content_id || names.indexOf(norm(x.name)) !== -1)) || null;
+  }
+
+  // Is one of the card's stations playing on the card's player?
+  _playingStation(st) {
+    return !!this._matchStation(this._stationList, st);
   }
 
   // Volume first (speakers are often left loud after AirPlay), then play
@@ -1182,12 +1239,20 @@ class NowPlayingCard extends HTMLElement {
     if (!rgb) {
       e.bg.style.backgroundColor = "";
       e.fade.style.backgroundImage = "";
+      this._syncFrameColor();
       return;
     }
     const c = rgb.join(", ");
     e.bg.style.backgroundColor = `rgb(${c})`;
+    this._syncFrameColor();
     e.fade.style.backgroundImage =
       `linear-gradient(to right, rgb(${c}), rgba(${c}, 0.85) 25%, rgba(${c}, 0.45) 60%, rgba(${c}, 0))`;
+  }
+
+  // The station row shares the cover area's colour (only while a cover is shown)
+  _syncFrameColor() {
+    const e = this._els;
+    e.frame.style.backgroundColor = e.bg.hidden ? "" : e.bg.style.backgroundColor || "";
   }
 
   _icon(el, name) {
