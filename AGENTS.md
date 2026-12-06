@@ -42,6 +42,11 @@ README.md, CHANGELOG.md, LICENSE
 - Render errors are caught and shown in the card (`_safeUpdate`).
 - Server/user strings only via `textContent`; icons are inline MDI paths.
 - Buttons follow `supported_features`; nothing is shown that cannot work.
+- Layout: title/artist on top, `.bar` at the bottom = `.controls` (prev,
+  48 px play, next, power) + `.volume` (mute, slider with `.pct` inside).
+  Nothing on the cover's visible part. Prev/next only with media and not
+  for radio (`isRadio`: `://radio/` URI, type radio/channel, or a station
+  of the card playing).
 - Volume slider: Pointer Events with touch/mouse fallback, `touch-action:
   pan-y`. `pointerdown` only previews (it may become a scroll), moves send
   throttled `volume_set`, release sends the final value once. The user's
@@ -58,6 +63,8 @@ README.md, CHANGELOG.md, LICENSE
   `music_assistant.play_media` with `target`. Active station by
   `media_content_id` = uri, else by name. The editor's `show_stations` switch
   is never written to the config (`formData` / `configFromForm`).
+- Station row shares the cover colour (`.frame.art`, colour synced from
+  `.bg`), darker by an overlay; no divider, no background of its own.
 - Station logos: `.lbg` (blurred, scaled copy) behind `.lfg` (contain,
   2 px inset). No pixel reading there: TuneIn logos come without CORS.
 - Editor: load `ha-form` via `loadCardHelpers()` before use.

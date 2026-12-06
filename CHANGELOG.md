@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 1.5.0
+
+### Changed
+- Play/pause, previous and next moved from the cover to the bottom row, left
+  of the volume slider. Play/pause is larger (48 px), the other buttons 40 px,
+  so they are easier to hit on a wall display.
+- Previous and next are hidden while a radio stream plays (Music Assistant
+  radio URI, content type `radio`/`channel`, or one of the card's stations)
+  and while nothing is playing.
+- The volume in percent is shown inside the slider.
+- The station row takes the cover's colour, a little darker, instead of a
+  strip in the theme's card colour with a divider.
+
 ## 1.4.1
 
 ### Fixed

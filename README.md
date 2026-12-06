@@ -61,11 +61,14 @@ It shows what is playing, with the cover on the right in full height and the res
 | State | First line | Second line | Controls |
 |---|---|---|---|
 | Playing / paused | Title (up to two lines) | Artist – Album | previous, play/pause, next, mute, volume |
+| Radio playing | Title (up to two lines) | Station | play/pause, mute, volume |
 | On, nothing playing | Player name | State, e.g. *Idle* | play, mute, volume |
 | Off | Player name | *Off* | power |
 | Unavailable | Player name | *Unavailable* | – |
 
-While playing, a thin line along the bottom edge shows the progress. The current volume is shown in percent next to the slider; a muted player shows a crossed-out speaker and a faded slider.
+The controls sit in one row at the bottom, left of the volume slider, so nothing covers the cover; play/pause is the largest button (48 px). Previous and next are left out for radio streams (a Music Assistant `…://radio/…` URI, content type `radio` or `channel`, or one of the card's stations) and while nothing is playing.
+
+While playing, a thin line along the bottom edge shows the progress. The current volume is shown in percent inside the slider; a muted player shows a crossed-out speaker and a faded slider.
 
 <details>
 <summary>German interface and dark theme (Deutsch)</summary>
@@ -113,7 +116,7 @@ While playing, a thin line along the bottom edge shows the progress. The current
 2. Copy it to `config/www/now-playing-card.js` (the `www` folder next to `configuration.yaml`; create it if it does not exist).
 3. Go to **Settings** > **Dashboards**, select the three dots, then **Resources**.
    (No **Resources** entry? Turn on **Advanced mode** in your user profile first.)
-4. Select **Add resource**, enter `/local/now-playing-card.js?v=1.4.1`, choose **JavaScript module** and select **Create**.
+4. Select **Add resource**, enter `/local/now-playing-card.js?v=1.5.0`, choose **JavaScript module** and select **Create**.
    Raise the `?v=` number after each update so browsers load the new file.
 5. Reload the browser.
 <!-- ha-marketplace:exclude-end -->
@@ -155,7 +158,7 @@ show_progress: false
 
 ## Radio stations
 
-With [Music Assistant](https://www.home-assistant.io/integrations/music_assistant/), the card can show a row of radio stations below the player. It is set apart from the cover area and makes the card one row taller (four instead of three); the cover area gets a little lower so the station tiles have room for large logos.
+With [Music Assistant](https://www.home-assistant.io/integrations/music_assistant/), the card can show a row of radio stations below the player. It sits on the same colour as the cover area, a little darker, and makes the card one row taller (four instead of three); the cover area gets a little lower so the station tiles have room for large logos.
 
 ![Station row with four radio favourites, the playing one highlighted; a custom list with a name that is not a favourite](docs/preview-stations.png)
 
@@ -224,7 +227,7 @@ The card only shows controls the player reports in its `supported_features`. The
 
 ### The card still shows the old version after an update
 
-Reload the browser with the cache cleared. The browser console (F12) shows the loaded version as `now-playing-card 1.4.1`.
+Reload the browser with the cache cleared. The browser console (F12) shows the loaded version as `now-playing-card 1.5.0`.
 
 ## Getting help
 
