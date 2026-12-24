@@ -31,9 +31,10 @@ const ICONS = {
   stop: "M18,18H6V6H18V18Z",
   prev: "M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z",
   next: "M16,18H18V6H16M6,18L14.5,12L6,6V18Z",
+  minus: "M19,13H5V11H19V13Z",
+  plus: "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z",
   power: "M16.56,5.44L15.11,6.89C16.84,7.94 18,9.83 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12C6,9.83 7.16,7.94 8.88,6.88L7.44,5.44C5.36,6.88 4,9.28 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12C20,9.28 18.64,6.88 16.56,5.44M13,3H11V13H13",
   music: "M12,3V13.55C11.41,13.21 10.73,13 10,13A4,4 0 0,0 6,17A4,4 0 0,0 10,21A4,4 0 0,0 14,17V7H18V3H12Z",
-  volume_high: "M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z",
   volume_off: "M12,4L9.91,6.09L12,8.18M4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73M19,12C19,12.94 18.8,13.82 18.46,14.64L19.97,16.15C20.62,14.91 21,13.5 21,12C21,7.72 18,4.14 14,3.23V5.29C16.89,6.15 19,8.83 19,12M16.5,12C16.5,10.23 15.5,8.71 14,7.97V10.18L16.45,12.63C16.5,12.43 16.5,12.21 16.5,12Z",
 };
 
@@ -47,8 +48,9 @@ const STRINGS = {
     prev: "Previous track",
     next: "Next track",
     power: "Turn on",
-    mute: "Mute",
-    unmute: "Unmute",
+    louder: "Louder",
+    quieter: "Quieter",
+    muted: "muted",
     volume: "Volume",
     stations_loading: "Loading stations …",
     stations_error: "Radio favourites from Music Assistant are not available",
@@ -60,6 +62,7 @@ const STRINGS = {
       name: "Name (optional)",
       show_artwork: "Show cover",
       show_progress: "Show progress",
+      volume_step: "Volume step for − and +",
       show_stations: "Radio stations (Music Assistant favourites)",
       station_volume: "Volume when switching station",
       music_assistant: "Music Assistant instance (optional)",
@@ -75,8 +78,9 @@ const STRINGS = {
     prev: "Vorheriger Titel",
     next: "Nächster Titel",
     power: "Einschalten",
-    mute: "Stummschalten",
-    unmute: "Ton an",
+    louder: "Lauter",
+    quieter: "Leiser",
+    muted: "stumm",
     volume: "Lautstärke",
     stations_loading: "Sender werden geladen …",
     stations_error: "Radio-Favoriten aus Music Assistant nicht verfügbar",
@@ -88,6 +92,7 @@ const STRINGS = {
       name: "Name (optional)",
       show_artwork: "Cover anzeigen",
       show_progress: "Fortschritt anzeigen",
+      volume_step: "Schrittweite für − und +",
       show_stations: "Radiosender (Music-Assistant-Favoriten)",
       station_volume: "Lautstärke beim Senderwechsel",
       music_assistant: "Music-Assistant-Instanz (optional)",
@@ -97,6 +102,9 @@ const STRINGS = {
 };
 
 const VOLUME_STEP = 0.05; // keyboard
+const DEFAULT_BUTTON_STEP = 2; // % per tap on − / +
+const HOLD_DELAY = 450; // ms until holding − / + starts repeating
+const HOLD_INTERVAL = 200; // ms between repeated steps
 const MAX_STATIONS = 4;
 const DEFAULT_STATION_VOLUME = 20; // % – set by the editor when stations are switched on
 const PENDING_STATION = 8000; // ms a tapped station counts as active before HA reports it
@@ -367,10 +375,13 @@ const STYLE = `
     right: 0;
     bottom: 0;
     left: 0;
-    background: linear-gradient(to right, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.15));
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.35)),
+      linear-gradient(to right, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.22));
   }
-  /* .frame = .top (cover area, 3 rows) + optional .stations strip (1 row) */
+  /* .frame = .bg (cover, behind everything) + .top (3 rows, or less with
+     stations) + optional .stations row + .progress along the bottom edge */
   .frame {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -380,6 +391,7 @@ const STYLE = `
     flex: 1 1 auto;
   }
   .stations {
+    position: relative;
     flex: 0 0 auto;
     display: flex;
     align-items: stretch;
@@ -387,22 +399,16 @@ const STYLE = `
     height: 98px;
     padding: 4px 8px 9px;
   }
-  /* With a cover the whole card takes its colour, the station row included,
-     a little darker than the cover area, so it does not look like a strip of
-     another card glued below. */
-  .frame.art {
-    background-color: #333333;
-  }
-  .frame.art .stations {
-    background-image: linear-gradient(to right, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.3));
-  }
+  /* On a cover: white names, and a dark tile with a thin outline for the
+     playing station, visible on light and dark covers alike */
   .frame.art .station,
   .frame.art .stations .hint {
-    color: rgba(255, 255, 255, 0.8);
+    color: #ffffff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
   }
   .frame.art .station.active {
-    background: rgba(255, 255, 255, 0.18);
-    color: #ffffff;
+    background: rgba(0, 0, 0, 0.38);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
   }
   .station {
     flex: 1 1 0;
@@ -426,7 +432,8 @@ const STYLE = `
     opacity: 0.45;
     cursor: default;
   }
-  .station:focus-visible {
+  .station:focus-visible,
+  .frame.art .station:focus-visible {
     box-shadow: 0 0 0 2px var(--primary-color);
   }
   .logo {
@@ -554,52 +561,55 @@ const STYLE = `
   .root.art .artist {
     color: rgba(255, 255, 255, 0.8);
   }
-  .root.art .pct {
-    color: #ffffff;
-  }
   .artist {
     font-size: 14px;
     line-height: 20px;
   }
-  /* Bottom bar: playback controls on the left, then mute and the slider.
-     Nothing sits on the cover's visible part above it. */
+  /* Bottom bar, 64 px high for fingers: playback buttons, then one volume
+     group of −, slider and +. In narrow cards the buttons shrink. */
   .bar {
     flex: 0 0 auto;
     display: flex;
-    align-items: center;
-    height: 48px;
-    margin-top: 8px;
+    align-items: stretch;
+    height: 64px;
+    margin-top: 6px;
   }
   .controls {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    min-width: 52px;
     display: flex;
-    align-items: center;
     margin-right: 10px;
   }
-  .controls .btn {
-    margin-right: 2px;
+  .controls.skip {
+    min-width: 112px;
   }
   .btn {
     box-sizing: border-box;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
+    width: 44px; /* not as flex-basis: the group would not count it */
+    min-width: 30px;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
+    height: 64px;
     padding: 0;
     border: none;
-    border-radius: 50%;
+    border-radius: 14px;
     background: transparent;
     color: inherit;
     font: inherit;
     cursor: pointer;
     outline: none;
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
   }
   .btn svg {
-    width: 24px;
-    height: 24px;
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
     fill: currentColor;
   }
   .root.art .btn:not(.main) svg {
@@ -609,40 +619,50 @@ const STYLE = `
   .btn:focus-visible {
     box-shadow: 0 0 0 2px var(--primary-color);
   }
-  .btn:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-  /* 48 px: easy to hit with a finger on a wall display */
   .btn.main {
-    width: 48px;
-    height: 48px;
+    width: 84px;
+    min-width: 52px;
+    border-radius: 16px;
     background: var(--primary-color, #03a9f4);
     color: var(--text-primary-color, #ffffff);
   }
   .btn.main svg {
-    width: 30px;
-    height: 30px;
+    width: 40px;
+    height: 40px;
   }
   @media (hover: hover) {
-    .btn:not(.main):not(:disabled):hover {
+    .btn:not(.main):not(.step):hover {
       background: rgba(127, 127, 127, 0.2);
     }
   }
   .volume {
-    flex: 1 1 auto;
+    flex: 1 1 164px;
     min-width: 0;
     display: flex;
-    align-items: center;
   }
-  .volume .btn {
-    margin-right: 6px;
+  .btn.step {
+    width: 52px;
+    background: rgba(127, 127, 127, 0.25);
+  }
+  .root.art .btn.step {
+    background: rgba(0, 0, 0, 0.45);
+  }
+  .btn.step:active {
+    background: var(--primary-color, #03a9f4);
+    color: var(--text-primary-color, #ffffff);
+  }
+  .btn.minus {
+    border-radius: 16px 0 0 16px;
+  }
+  .btn.plus {
+    border-radius: 0 16px 16px 0;
   }
   .slider {
     position: relative;
-    flex: 1 1 auto;
-    height: 40px;
-    border-radius: 10px;
+    flex: 1 1 56px;
+    min-width: 34px;
+    height: 64px;
+    margin: 0 2px;
     overflow: hidden;
     cursor: pointer;
     outline: none;
@@ -668,37 +688,43 @@ const STYLE = `
     background: var(--primary-color, #03a9f4);
     transition: width 0.2s ease-out;
   }
-  .sfill::after {
-    content: "";
-    position: absolute;
-    top: 12px;
-    bottom: 12px;
-    right: 6px;
-    width: 4px;
-    border-radius: 2px;
-    background: var(--text-primary-color, #ffffff);
-    opacity: 0.85;
-  }
   .slider.dragging .sfill {
     transition: none;
   }
   .slider.muted .sfill {
     opacity: 0.45;
   }
-  .slider.disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-  /* Percent inside the slider, at its right end */
-  .pct {
+  /* Percent in the middle of the slider, below a crossed-out speaker while muted */
+  .label {
     position: absolute;
     top: 0;
-    right: 10px;
-    line-height: 40px;
-    font-size: 13px;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 500;
+    white-space: nowrap;
     color: var(--primary-text-color, #212121);
     font-variant-numeric: tabular-nums;
     pointer-events: none;
+  }
+  .root.art .label {
+    color: #ffffff;
+  }
+  .moff {
+    width: 18px;
+    height: 18px;
+    margin-bottom: 2px;
+  }
+  .moff svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
   }
   .progress {
     position: absolute;
@@ -717,10 +743,17 @@ const STYLE = `
     width: 0;
     background: var(--primary-color, #03a9f4);
   }
-  /* With stations the cover area gives up space to the station row:
-     148 + 98 px = 4 grid rows (248 px) minus the card's border */
+  /* With stations: 148 + 98 px = 4 grid rows (248 px) minus the card's
+     border. That leaves one line for the title. */
   .frame.has-stations .root {
     min-height: 148px;
+  }
+  .frame.has-stations .head {
+    align-items: flex-start;
+  }
+  .frame.has-stations .title {
+    -webkit-line-clamp: 1;
+    word-break: break-all;
   }
   [hidden] {
     display: none !important;
@@ -730,8 +763,8 @@ const STYLE = `
 const TEMPLATE = `
 <ha-card>
 <div class="frame">
+<div class="bg" hidden><div class="cover"><img class="img" alt=""><div class="fade"></div></div></div>
 <div class="top">
-  <div class="bg" hidden><div class="cover"><img class="img" alt=""><div class="fade"></div></div></div>
   <div class="root">
     <div class="head">
       <div class="info" role="button" tabindex="0">
@@ -747,19 +780,20 @@ const TEMPLATE = `
         <button class="btn next" type="button">${svg(ICONS.next)}</button>
       </div>
       <div class="volume">
-        <button class="btn mute" type="button"></button>
-        <div class="slider" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100"><div class="sfill"></div><div class="pct"></div></div>
+        <button class="btn step minus" type="button">${svg(ICONS.minus)}</button>
+        <div class="slider" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="100"><div class="sfill"></div><div class="label"><div class="moff" hidden>${svg(ICONS.volume_off)}</div><div class="pct"></div></div></div>
+        <button class="btn step plus" type="button">${svg(ICONS.plus)}</button>
       </div>
     </div>
   </div>
-  <div class="progress"><div class="pfill"></div></div>
 </div>
 <div class="stations" hidden></div>
+<div class="progress"><div class="pfill"></div></div>
 </div>
 </ha-card>`;
 
 const PARTS = ["bg", "img", "fade", "root", "info", "title", "artist", "controls", "power", "prev", "play", "next",
-  "volume", "mute", "slider", "sfill", "pct", "progress", "pfill", "stations", "frame", "bar"];
+  "volume", "minus", "plus", "slider", "sfill", "moff", "pct", "progress", "pfill", "stations", "frame", "bar"];
 
 class NowPlayingCard extends HTMLElement {
   static getConfigElement() {
@@ -784,6 +818,8 @@ class NowPlayingCard extends HTMLElement {
     this._pending = null; // { v, ts } – volume the user set, until HA confirms it
     this._dragging = false;
     this._lastSend = 0;
+    this._holdTimer = null;
+    this._stopHold = () => {};
   }
 
   setConfig(config) {
@@ -822,6 +858,7 @@ class NowPlayingCard extends HTMLElement {
   disconnectedCallback() {
     clearInterval(this._timer);
     this._timer = null;
+    this._stopHold();
   }
 
   getCardSize() {
@@ -848,6 +885,8 @@ class NowPlayingCard extends HTMLElement {
   // ------------------------------------------------------------------ build
 
   _build() {
+    this._stopHold();
+    this._stopHold = () => {};
     this._warning = false;
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>${TEMPLATE}`;
     const els = { card: this.shadowRoot.querySelector("ha-card") };
@@ -875,11 +914,58 @@ class NowPlayingCard extends HTMLElement {
       const service = { play: "media_play", pause: "media_pause", stop: "media_stop" }[this._playAction];
       if (service) this._call(service);
     });
-    els.mute.addEventListener("click", () => {
-      const st = this._stateObj();
-      if (st) this._call("volume_mute", { is_volume_muted: !st.attributes.is_volume_muted });
-    });
+    this._wireStep(els.minus, -1);
+    this._wireStep(els.plus, 1);
     this._wireSlider(els.slider);
+  }
+
+  // − / +: a tap is one step, holding repeats. The step itself runs on
+  // `click`, so a page scroll that starts on the button changes nothing.
+  _wireStep(el, dir) {
+    let held = false;
+    const stop = () => {
+      if (this._holdTimer) clearTimeout(this._holdTimer);
+      this._holdTimer = null;
+      if (held) this._sendVolume(); // the last steps may not have been sent yet
+    };
+    const repeat = () => {
+      held = true;
+      this._holdTimer = this._step(dir, true) ? setTimeout(repeat, HOLD_INTERVAL) : null;
+    };
+    el.addEventListener("pointerdown", (ev) => {
+      if (ev.button > 0) return;
+      this._stopHold();
+      held = false;
+      this._stopHold = stop;
+      this._holdTimer = setTimeout(repeat, HOLD_DELAY);
+    });
+    ["pointerup", "pointerleave", "pointercancel"].forEach((type) => el.addEventListener(type, () => {
+      stop();
+      if (type === "pointercancel") held = false;
+    }));
+    el.addEventListener("contextmenu", (ev) => ev.preventDefault()); // long press on touch screens
+    el.addEventListener("click", () => {
+      if (!held) this._step(dir, false);
+      held = false;
+    });
+  }
+
+  // One step; false when there is nothing (more) to change
+  _step(dir, live) {
+    if (this._volDisabled || !this._els || this._els.volume.hidden) return false;
+    const n = Number(this._config.volume_step);
+    const step = n > 0 ? Math.min(n, 50) : DEFAULT_BUTTON_STEP;
+    const cur = this._pending ? this._pending.v : this._volume;
+    const v = Math.round(clamp01(cur + (dir * step) / 100) * 100) / 100;
+    if (v === Math.round(cur * 100) / 100) return false;
+    this._setVolume(v, live);
+    return true;
+  }
+
+  _setVolume(v, live) {
+    this._pending = { v, ts: Date.now() };
+    this._showVolume(v);
+    if (!live || Date.now() - this._lastSend >= SEND_INTERVAL) this._sendVolume();
   }
 
   _wireSlider(el) {
@@ -951,9 +1037,7 @@ class NowPlayingCard extends HTMLElement {
       else if (ev.key === "End") v = 1;
       if (v === null) return;
       ev.preventDefault();
-      this._pending = { v: Math.round(clamp01(v) * 100) / 100, ts: Date.now() };
-      this._showVolume(this._pending.v);
-      this._sendVolume();
+      this._setVolume(Math.round(clamp01(v) * 100) / 100, false);
     });
   }
 
@@ -973,6 +1057,12 @@ class NowPlayingCard extends HTMLElement {
     if (this._pending.v === this._lastSentV && now - this._lastSend < PENDING_TIMEOUT) return;
     this._lastSend = now;
     this._lastSentV = this._pending.v;
+    // There is no mute button: changing the volume turns the sound back on
+    const st = this._stateObj();
+    if (st && st.attributes.is_volume_muted && supports(st, F.VOLUME_MUTE) && now - (this._lastUnmute || 0) > PENDING_TIMEOUT) {
+      this._lastUnmute = now;
+      this._call("volume_mute", { is_volume_muted: false });
+    }
     this._call("volume_set", { volume_level: this._pending.v });
   }
 
@@ -1068,7 +1158,6 @@ class NowPlayingCard extends HTMLElement {
     }
     e.bg.hidden = !art;
     e.frame.classList.toggle("art", art);
-    this._syncFrameColor();
     e.root.classList.toggle("art", art);
     e.progress.classList.toggle("art", art);
 
@@ -1102,6 +1191,7 @@ class NowPlayingCard extends HTMLElement {
     const skip = hasMedia && !radio;
     e.prev.hidden = !skip || !supports(st, F.PREVIOUS_TRACK);
     e.next.hidden = !skip || !supports(st, F.NEXT_TRACK);
+    e.controls.classList.toggle("skip", !e.prev.hidden || !e.next.hidden);
     e.power.setAttribute("aria-label", t.power);
     e.prev.setAttribute("aria-label", t.prev);
     e.next.setAttribute("aria-label", t.next);
@@ -1313,16 +1403,12 @@ class NowPlayingCard extends HTMLElement {
     this._showVolume(this._pending ? this._pending.v : this._volume);
 
     const muted = !!a.is_volume_muted;
-    e.slider.classList.toggle("disabled", this._volDisabled);
     e.slider.classList.toggle("muted", muted);
     e.slider.setAttribute("aria-disabled", String(this._volDisabled));
-    e.slider.setAttribute("aria-label", t.volume);
-    e.pct.hidden = this._volDisabled;
-
-    e.mute.hidden = !supports(st, F.VOLUME_MUTE);
-    e.mute.disabled = off;
-    this._icon(e.mute, muted ? "volume_off" : "volume_high");
-    e.mute.setAttribute("aria-label", muted ? t.unmute : t.mute);
+    e.slider.setAttribute("aria-label", muted ? `${t.volume} (${t.muted})` : t.volume);
+    e.moff.hidden = !muted;
+    e.minus.setAttribute("aria-label", t.quieter);
+    e.plus.setAttribute("aria-label", t.louder);
   }
 
   _showVolume(v) {
@@ -1360,20 +1446,12 @@ class NowPlayingCard extends HTMLElement {
     if (!rgb) {
       e.bg.style.backgroundColor = "";
       e.fade.style.backgroundImage = "";
-      this._syncFrameColor();
       return;
     }
     const c = rgb.join(", ");
     e.bg.style.backgroundColor = `rgb(${c})`;
-    this._syncFrameColor();
     e.fade.style.backgroundImage =
       `linear-gradient(to right, rgb(${c}), rgba(${c}, 0.85) 25%, rgba(${c}, 0.45) 60%, rgba(${c}, 0))`;
-  }
-
-  // The station row shares the cover area's colour (only while a cover is shown)
-  _syncFrameColor() {
-    const e = this._els;
-    e.frame.style.backgroundColor = e.bg.hidden ? "" : e.bg.style.backgroundColor || "";
   }
 
   _icon(el, name) {
@@ -1404,7 +1482,7 @@ class NowPlayingCard extends HTMLElement {
 // The editor shows a switch `show_stations`; the config keeps `stations`
 // (`favorites`, or a list written in YAML, which the switch leaves alone).
 function formData(config) {
-  return { show_artwork: true, show_progress: true, ...config, show_stations: !!config.stations };
+  return { show_artwork: true, show_progress: true, volume_step: DEFAULT_BUTTON_STEP, ...config, show_stations: !!config.stations };
 }
 
 function configFromForm(value, previous) {
@@ -1478,6 +1556,8 @@ class NowPlayingCardEditor extends HTMLElement {
           { name: "show_progress", selector: { boolean: {} } },
         ],
       },
+      { name: "volume_step",
+        selector: { number: { min: 1, max: 10, step: 1, mode: "slider", unit_of_measurement: "%" } } },
       { name: "show_stations", selector: { boolean: {} } },
     ];
     if (config.stations) {
