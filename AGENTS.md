@@ -50,9 +50,11 @@ README.md, CHANGELOG.md, LICENSE
   for radio (`isRadio`: `://radio/` URI, type radio/channel, or a station
   of the card playing).
 - Volume slider: Pointer Events with touch/mouse fallback, `touch-action:
-  pan-y`. `pointerdown` only previews (it may become a scroll), moves send
-  throttled `volume_set`, release sends the final value once. The user's
-  value is kept until HA confirms it or 3 s pass.
+  pan-y`. Drag only, relative to the current volume: nothing on tap,
+  starts after 8 px without a jump, 0–100 % = slider width, at least 200 px.
+  Never set the volume from the touched position (taps meant for + hit the
+  slider's end). Moves send throttled `volume_set`, release sends the final
+  value once. The user's value is kept until HA confirms it or 3 s pass.
 - − / +: step on `click` (so a scroll changes nothing), hold via `pointerdown`
   timer, stopped by up/leave/cancel, `_build` and disconnect. No mute button:
   `_sendVolume` unmutes a muted player.

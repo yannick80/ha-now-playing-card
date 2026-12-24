@@ -49,7 +49,7 @@ It shows what is playing, with the cover on the right in full height and the res
 - **One card instead of two.** Replaces the built-in `media-control` card plus a `tile` card with the `media-player-volume-slider` feature.
 - **Cover as background.** The cover sits on the right in full height, never stretched or cropped; the rest of the card takes the cover's main colour (for a station logo on a white ground: its brand colour), darkened for readable white text, and changes with every track. A soft gradient blends the two. Without a cover the card uses your theme's colours.
 - **Large buttons for fingers.** Play/pause is 84 px wide and 64 px high, with − and + for the volume beside it: tap for one step (2 %, adjustable), hold to keep going.
-- **Large volume slider** between − and +. Tap anywhere to jump to that volume, or drag. Vertical swipes still scroll the page. The slider keeps your value until Home Assistant confirms it, so it does not jump back.
+- **Large volume slider** between − and +. Drag it left or right to change the volume from its current value. Tapping it does nothing, so hitting it next to + by accident cannot turn the volume up. Vertical swipes still scroll the page. The slider keeps your value until Home Assistant confirms it, so it does not jump back.
 - **Radio stations (optional).** A fourth row with your first four radio favourites from Music Assistant, with logo and name. One tap sets a volume you choose and starts the station, so a speaker left loud after AirPlay does not blast.
 - **Only what your player can do.** Buttons the player does not support are left out.
 - **Visual editor.** Search for "Now Playing" in the card picker.

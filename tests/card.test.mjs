@@ -549,18 +549,44 @@ test("clicking title or artist opens more-info", () => {
 
 // ------------------------------------------------------------ volume slider
 
-test("tap on the slider sets the volume at that position", () => {
+test("tapping the slider does nothing, also right next to + and with a slightly moving finger", () => {
   const ctx = loadCard();
   const hass = mkHass({ "media_player.buro": ["playing", PLAYING] });
   const r = render(ctx, { entity: "media_player.buro" }, hass);
   const s = r.q(".slider"); // left 100, width 200
-  s.fire("pointerdown", { clientX: 250 });
-  assert.equal(hass.calls.length, 0, "pointerdown alone must not send – it may become a scroll");
-  assert.equal(r.q(".pct").textContent, "75 %");
-  s.fire("pointerup", { clientX: 250 });
-  assert.equal(hass.calls.length, 1);
-  assert.equal(hass.calls[0].service, "volume_set");
-  assert.equal(hass.calls[0].data.volume_level, 0.75);
+  for (const [down, up] of [[299, 299], [250, 250], [101, 101], [295, 288]]) {
+    s.fire("pointerdown", { clientX: down });
+    s.fire("pointermove", { clientX: up });
+    s.fire("pointerup", { clientX: up });
+    assert.equal(r.q(".pct").textContent, "35 %");
+  }
+  s.fire("pointermove", { clientX: 150 }); // mouse passing over, no button down
+  assert.equal(r.q(".pct").textContent, "35 %");
+  assert.equal(hass.calls.length, 0);
+});
+
+test("dragging changes the volume from where it is, not to where the finger is", () => {
+  const ctx = loadCard();
+  const hass = mkHass({ "media_player.buro": ["playing", PLAYING] });
+  const r = render(ctx, { entity: "media_player.buro" }, hass);
+  const s = r.q(".slider");
+  s.fire("pointerdown", { clientX: 290 }); // next to +, where a jump would mean 95 %
+  s.fire("pointermove", { clientX: 299 });
+  assert.equal(r.q(".pct").textContent, "36 %", "starts without a jump");
+  s.fire("pointermove", { clientX: 262 }); // 20 px past the 8 px threshold to the left of 298
+  s.fire("pointerup", { clientX: 262 });
+  assert.equal(r.q(".pct").textContent, "17 %");
+  assert.equal(hass.calls[hass.calls.length - 1].data.volume_level, 0.17);
+});
+
+test("a short slider still needs 200 px for the whole range", () => {
+  const ctx = loadCard();
+  const r = render(ctx, { entity: "media_player.buro" }, mkHass({ "media_player.buro": ["playing", PLAYING] }));
+  const s = r.q(".slider");
+  s.getBoundingClientRect = () => ({ left: 100, width: 50, top: 0, height: 64 });
+  s.fire("pointerdown", { clientX: 110 });
+  s.fire("pointermove", { clientX: 138 });
+  assert.equal(r.q(".pct").textContent, "45 %");
 });
 
 test("dragging sends live updates and the final value once", () => {
@@ -575,13 +601,14 @@ test("dragging sends live updates and the final value once", () => {
   assert.deepEqual(vols, [1], "live value 1 already sent, no duplicate on release");
 });
 
-test("pointercancel (page scroll) reverts without sending", () => {
+test("pointercancel (page scroll) changes nothing", () => {
   const ctx = loadCard();
   const hass = mkHass({ "media_player.buro": ["playing", PLAYING] });
   const r = render(ctx, { entity: "media_player.buro" }, hass);
   const s = r.q(".slider");
   s.fire("pointerdown", { clientX: 280 });
   s.fire("pointercancel");
+  s.fire("pointermove", { clientX: 120 });
   assert.equal(hass.calls.length, 0);
   assert.equal(r.q(".pct").textContent, "35 %");
 });
@@ -592,7 +619,7 @@ test("the user's value stays until Home Assistant confirms it", () => {
   const r = render(ctx, { entity: "media_player.buro" }, hass);
   const s = r.q(".slider");
   s.fire("pointerdown", { clientX: 200 });
-  s.fire("pointerup", { clientX: 200 });
+  s.fire("pointerup", { clientX: 238 }); // 30 px past the threshold = +15 %
   r.card.hass = mkHass({ "media_player.buro": ["playing", PLAYING] }); // old value 0.35 still
   assert.equal(r.q(".pct").textContent, "50 %");
   r.card.hass = mkHass({ "media_player.buro": ["playing", { ...PLAYING, volume_level: 0.5 }] });
