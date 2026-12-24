@@ -49,7 +49,7 @@ It shows what is playing, with the cover on the right in full height and the res
 - **One card instead of two.** Replaces the built-in `media-control` card plus a `tile` card with the `media-player-volume-slider` feature.
 - **Cover as background.** The cover sits on the right in full height, never stretched or cropped; the rest of the card takes the cover's main colour (for a station logo on a white ground: its brand colour), darkened for readable white text, and changes with every track. A soft gradient blends the two. Without a cover the card uses your theme's colours.
 - **Large buttons for fingers.** Play/pause is 84 px wide and 64 px high, with − and + for the volume beside it: tap for one step (2 %, adjustable), hold to keep going.
-- **Large volume slider** between − and +. Tap anywhere to jump to that volume, or drag. Vertical swipes still scroll the page. The slider keeps your value until Home Assistant confirms it, so it does not jump back.
+- **Large volume slider** between − and +. Drag it left or right to change the volume from its current value. Tapping it does nothing, so hitting it next to + by accident cannot turn the volume up. Vertical swipes still scroll the page. The slider keeps your value until Home Assistant confirms it, so it does not jump back.
 - **Radio stations (optional).** A fourth row with your first four radio favourites from Music Assistant, with logo and name. One tap sets a volume you choose and starts the station, so a speaker left loud after AirPlay does not blast.
 - **Only what your player can do.** Buttons the player does not support are left out.
 - **Visual editor.** Search for "Now Playing" in the card picker.
@@ -117,7 +117,7 @@ While playing, a thin line along the bottom edge shows the progress. The current
 2. Copy it to `config/www/now-playing-card.js` (the `www` folder next to `configuration.yaml`; create it if it does not exist).
 3. Go to **Settings** > **Dashboards**, select the three dots, then **Resources**.
    (No **Resources** entry? Turn on **Advanced mode** in your user profile first.)
-4. Select **Add resource**, enter `/local/now-playing-card.js?v=1.7.0`, choose **JavaScript module** and select **Create**.
+4. Select **Add resource**, enter `/local/now-playing-card.js?v=1.7.1`, choose **JavaScript module** and select **Create**.
    Raise the `?v=` number after each update so browsers load the new file.
 5. Reload the browser.
 <!-- ha-marketplace:exclude-end -->
@@ -246,7 +246,7 @@ The card only shows controls the player reports in its `supported_features`. The
 
 ### The card still shows the old version after an update
 
-Reload the browser with the cache cleared. The browser console (F12) shows the loaded version as `now-playing-card 1.7.0`.
+Reload the browser with the cache cleared. The browser console (F12) shows the loaded version as `now-playing-card 1.7.1`.
 
 ## Getting help
 

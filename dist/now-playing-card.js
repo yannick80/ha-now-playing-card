@@ -9,7 +9,7 @@
 (function () {
 "use strict";
 
-const VERSION = "1.7.0";
+const VERSION = "1.7.1";
 const TAG = "now-playing-card";
 
 // media_player supported_features bits
@@ -103,6 +103,8 @@ const STRINGS = {
 
 const VOLUME_STEP = 0.05; // keyboard
 const DEFAULT_BUTTON_STEP = 2; // % per tap on − / +
+const DRAG_THRESHOLD = 8; // px of sideways movement before the slider reacts
+const DRAG_MIN_RANGE = 200; // px for 0–100 %, so a short slider is not too jumpy
 const HOLD_DELAY = 450; // ms until holding − / + starts repeating
 const HOLD_INTERVAL = 200; // ms between repeated steps
 const MAX_STATIONS = 4;
@@ -664,7 +666,7 @@ const STYLE = `
     height: 64px;
     margin: 0 2px;
     overflow: hidden;
-    cursor: pointer;
+    cursor: ew-resize;
     outline: none;
     touch-action: pan-y;
     -webkit-user-select: none;
@@ -968,18 +970,31 @@ class NowPlayingCard extends HTMLElement {
     if (!live || Date.now() - this._lastSend >= SEND_INTERVAL) this._sendVolume();
   }
 
+  // The slider only reacts to dragging, relative to the current volume. A tap
+  // does nothing: tapping + quickly often hits the slider's end next to it.
   _wireSlider(el) {
+    let from = null; // { x, v } where the finger went down / the drag began
     const start = (x) => {
+      from = null;
       if (this._volDisabled) return false;
-      this._dragging = true;
-      el.classList.add("dragging");
-      this._setFromX(x, false); // show only – the page may still turn this into a scroll
+      from = { x, v: this._pending ? this._pending.v : this._volume };
       return true;
     };
-    const move = (x) => {
-      if (this._dragging) this._setFromX(x, true);
+    const move = (x, live) => {
+      if (!from) return;
+      if (!this._dragging) {
+        const dx = x - from.x;
+        if (Math.abs(dx) < DRAG_THRESHOLD) return;
+        from.x += dx > 0 ? DRAG_THRESHOLD : -DRAG_THRESHOLD; // begin without a jump
+        this._dragging = true;
+        el.classList.add("dragging");
+      }
+      const rect = el.getBoundingClientRect();
+      const range = Math.max((rect && rect.width) || 0, DRAG_MIN_RANGE);
+      this._dragTo(from.v + (x - from.x) / range, live);
     };
     const end = (commit) => {
+      from = null;
       if (!this._dragging) return;
       this._dragging = false;
       el.classList.remove("dragging");
@@ -1002,21 +1017,21 @@ class NowPlayingCard extends HTMLElement {
           }
         }
       });
-      el.addEventListener("pointermove", (ev) => move(ev.clientX));
+      el.addEventListener("pointermove", (ev) => move(ev.clientX, true));
       el.addEventListener("pointerup", (ev) => {
-        if (this._dragging) this._setFromX(ev.clientX, false);
+        move(ev.clientX, false);
         end(true);
       });
       el.addEventListener("pointercancel", () => end(false));
     } else {
       // Old WebViews without Pointer Events
       el.addEventListener("touchstart", (ev) => start(ev.touches[0].clientX), { passive: true });
-      el.addEventListener("touchmove", (ev) => move(ev.touches[0].clientX), { passive: true });
+      el.addEventListener("touchmove", (ev) => move(ev.touches[0].clientX, true), { passive: true });
       el.addEventListener("touchend", () => end(true));
       el.addEventListener("touchcancel", () => end(false));
       el.addEventListener("mousedown", (ev) => {
         if (!start(ev.clientX)) return;
-        const mm = (e2) => move(e2.clientX);
+        const mm = (e2) => move(e2.clientX, true);
         const mu = () => {
           window.removeEventListener("mousemove", mm);
           window.removeEventListener("mouseup", mu);
@@ -1041,12 +1056,9 @@ class NowPlayingCard extends HTMLElement {
     });
   }
 
-  _setFromX(x, live) {
-    const rect = this._els.slider.getBoundingClientRect();
-    if (!rect || !rect.width) return;
-    const v = Math.round(clamp01((x - rect.left) / rect.width) * 100) / 100;
-    this._pending = { v, ts: Date.now() };
-    this._showVolume(v);
+  _dragTo(v, live) {
+    this._pending = { v: Math.round(clamp01(v) * 100) / 100, ts: Date.now() };
+    this._showVolume(this._pending.v);
     if (live && Date.now() - this._lastSend >= SEND_INTERVAL) this._sendVolume();
   }
 

@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 1.7.1
+
+### Fixed
+- Tapping + several times could hit the end of the slider next to it and jump
+  to 100 %. The slider now only reacts to dragging, starting from the current
+  volume; tapping it does nothing.
+
 ## 1.7.0
 
 ### Added
