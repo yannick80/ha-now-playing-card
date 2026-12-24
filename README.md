@@ -48,7 +48,8 @@ It shows what is playing, with the cover on the right in full height and the res
 
 - **One card instead of two.** Replaces the built-in `media-control` card plus a `tile` card with the `media-player-volume-slider` feature.
 - **Cover as background.** The cover sits on the right in full height, never stretched or cropped; the rest of the card takes the cover's main colour (for a station logo on a white ground: its brand colour), darkened for readable white text, and changes with every track. A soft gradient blends the two. Without a cover the card uses your theme's colours.
-- **Large volume slider.** Tap anywhere to jump to that volume, or drag. Vertical swipes still scroll the page. The slider keeps your value until Home Assistant confirms it, so it does not jump back.
+- **Large buttons for fingers.** Play/pause is 84 px wide and 64 px high, with − and + for the volume beside it: tap for one step (2 %, adjustable), hold to keep going.
+- **Large volume slider** between − and +. Tap anywhere to jump to that volume, or drag. Vertical swipes still scroll the page. The slider keeps your value until Home Assistant confirms it, so it does not jump back.
 - **Radio stations (optional).** A fourth row with your first four radio favourites from Music Assistant, with logo and name. One tap sets a volume you choose and starts the station, so a speaker left loud after AirPlay does not blast.
 - **Only what your player can do.** Buttons the player does not support are left out.
 - **Visual editor.** Search for "Now Playing" in the card picker.
@@ -60,15 +61,15 @@ It shows what is playing, with the cover on the right in full height and the res
 
 | State | First line | Second line | Controls |
 |---|---|---|---|
-| Playing / paused | Title (up to two lines) | Artist – Album | previous, play/pause, next, mute, volume |
-| Radio playing | Title (up to two lines) | Station | play/pause, mute, volume |
-| On, nothing playing | Player name | State, e.g. *Idle* | play, mute, volume |
+| Playing / paused | Title (up to two lines) | Artist – Album | previous, play/pause, next, −, volume, + |
+| Radio playing | Title (up to two lines) | Station | play/stop, −, volume, + |
+| On, nothing playing | Player name | State, e.g. *Idle* | play, −, volume, + |
 | Off | Player name | *Off* | power |
 | Unavailable | Player name | *Unavailable* | – |
 
-The controls sit in one row at the bottom, left of the volume slider, so nothing covers the cover; play/pause is the largest button (48 px). Previous and next are left out for radio streams (a Music Assistant `…://radio/…` URI, content type `radio` or `channel`, or one of the card's stations) and while nothing is playing.
+The controls sit in one 64 px high row; in narrow cards the buttons shrink a little. With radio stations the title takes one line. Previous and next are left out for radio streams (a Music Assistant `…://radio/…` URI, content type `radio` or `channel`, or one of the card's stations) and while nothing is playing.
 
-While playing, a thin line along the bottom edge shows the progress. The current volume is shown in percent inside the slider; a muted player shows a crossed-out speaker and a faded slider.
+While playing, a thin line along the bottom edge shows the progress. The current volume is shown in percent inside the slider. There is no mute button; if the player is muted elsewhere, the card shows a crossed-out speaker, and changing the volume turns the sound back on.
 
 <details>
 <summary>German interface and dark theme (Deutsch)</summary>
@@ -116,7 +117,7 @@ While playing, a thin line along the bottom edge shows the progress. The current
 2. Copy it to `config/www/now-playing-card.js` (the `www` folder next to `configuration.yaml`; create it if it does not exist).
 3. Go to **Settings** > **Dashboards**, select the three dots, then **Resources**.
    (No **Resources** entry? Turn on **Advanced mode** in your user profile first.)
-4. Select **Add resource**, enter `/local/now-playing-card.js?v=1.6.1`, choose **JavaScript module** and select **Create**.
+4. Select **Add resource**, enter `/local/now-playing-card.js?v=1.7.0`, choose **JavaScript module** and select **Create**.
    Raise the `?v=` number after each update so browsers load the new file.
 5. Reload the browser.
 <!-- ha-marketplace:exclude-end -->
@@ -142,6 +143,7 @@ entity: media_player.office
 | `name` | the entity's friendly name | Player name, shown while nothing is playing |
 | `show_artwork` | `true` | Cover and matching background colour |
 | `show_progress` | `true` | Progress line along the bottom edge |
+| `volume_step` | `2` | Volume change in % per tap on − or + |
 | `stations` | – | `favorites` or a list, see [Radio stations](#radio-stations) |
 | `station_volume` | – | Volume in % set when a station is tapped; the editor suggests 20 |
 | `music_assistant` | found automatically | Config entry ID of the Music Assistant instance, if you run more than one |
@@ -211,6 +213,7 @@ ma_entity: media_player.office_2     # the same speaker in Music Assistant
 
 - **Tap the title or artist** to open the player's more-info dialog, with source selection, grouping and everything else the card leaves out.
 - **Hide the card while the player is off.** In a sections dashboard, open the card's **Visibility** tab and add a condition on the player's state. In other dashboards, wrap the card in a `conditional` card.
+- **Volume steps too small or too large?** Set `volume_step`, also in the editor.
 - **Keyboard:** the slider takes the arrow keys (5 % steps), Home and End.
 - **Volume jumps around while dragging?** Some players need a moment to apply a new volume. The card sends at most about three updates per second while you drag and the final value when you let go.
 
@@ -243,7 +246,7 @@ The card only shows controls the player reports in its `supported_features`. The
 
 ### The card still shows the old version after an update
 
-Reload the browser with the cache cleared. The browser console (F12) shows the loaded version as `now-playing-card 1.6.1`.
+Reload the browser with the cache cleared. The browser console (F12) shows the loaded version as `now-playing-card 1.7.0`.
 
 ## Getting help
 

@@ -295,12 +295,11 @@ test("idle without volume_level hides the slider but offers play", () => {
 
 test("buttons follow supported_features", () => {
   const ctx = loadCard();
-  // radio: pause/stop/play and volume, no track skipping, no mute
+  // radio: pause/stop/play and volume, no track skipping
   const r = render(ctx, { entity: "media_player.radio" },
     mkHass({ "media_player.radio": ["playing", { ...PLAYING, supported_features: 4 | 4096 | 16384 }] }));
   assert.equal(r.hidden(".prev"), true);
   assert.equal(r.hidden(".next"), true);
-  assert.equal(r.hidden(".mute"), true);
   assert.equal(r.q(".play").getAttribute("aria-label"), "Stopp");
 });
 
@@ -309,13 +308,15 @@ test("controls sit in the bottom bar next to the volume, not on the cover", () =
   assert.doesNotMatch(head, /class="controls"/);
   const bar = SOURCE.match(/<div class="bar">[\s\S]*?\n    <\/div>\n/)[0];
   assert.match(bar, /class="controls"[\s\S]*class="volume"/);
-  assert.match(bar, /<div class="slider"[^>]*><div class="sfill"><\/div><div class="pct"><\/div><\/div>/,
-    "percent inside the slider, so the slider keeps its width");
+  assert.match(bar, /class="btn step minus"[\s\S]*class="slider"[\s\S]*class="pct"[\s\S]*class="btn step plus"/,
+    "−, slider with the percent inside, +");
 });
 
-test("the play button is 48 px, the other buttons 40 px", () => {
-  assert.match(SOURCE, /\.btn\.main \{\s*width: 48px;\s*height: 48px;/);
-  assert.match(SOURCE, /\n  \.btn \{[^}]*width: 40px;\s*height: 40px;/);
+test("the bar is 64 px high; play is the widest button and buttons shrink instead of overflowing", () => {
+  assert.match(SOURCE, /\n  \.bar \{[^}]*height: 64px;/);
+  assert.match(SOURCE, /\n  \.btn \{[^}]*width: 44px;[^}]*height: 64px;/);
+  assert.match(SOURCE, /\n  \.btn\.main \{\s*width: 84px;/);
+  assert.match(SOURCE, /\n  \.btn\.step \{\s*width: 52px;/);
 });
 
 test("radio stream: no previous/next, play/pause stays", () => {
@@ -520,17 +521,15 @@ test("render errors are shown inside the card instead of throwing", () => {
 
 // ------------------------------------------------------------ actions
 
-test("play/pause, prev, next, mute and power call the right services", () => {
+test("play/pause, prev, next and power call the right services", () => {
   const ctx = loadCard();
   const hass = mkHass({ "media_player.buro": ["playing", PLAYING] });
   const r = render(ctx, { entity: "media_player.buro" }, hass);
   r.q(".play").fire("click");
   r.q(".prev").fire("click");
   r.q(".next").fire("click");
-  r.q(".mute").fire("click");
   assert.deepEqual(hass.calls.map((c) => c.service),
-    ["media_pause", "media_previous_track", "media_next_track", "volume_mute"]);
-  assert.equal(hass.calls[3].data.is_volume_muted, true);
+    ["media_pause", "media_previous_track", "media_next_track"]);
   assert.ok(hass.calls.every((c) => c.domain === "media_player" && c.data.entity_id === "media_player.buro"));
 
   const off = mkHass({ "media_player.buro": ["off", PLAYING] });
@@ -599,6 +598,114 @@ test("the user's value stays until Home Assistant confirms it", () => {
   r.card.hass = mkHass({ "media_player.buro": ["playing", { ...PLAYING, volume_level: 0.5 }] });
   r.card.hass = mkHass({ "media_player.buro": ["playing", { ...PLAYING, volume_level: 0.42 }] });
   assert.equal(r.q(".pct").textContent, "42 %", "after confirmation external changes show again");
+});
+
+// fake timers: run(ms) fires what is due, in order
+function withTimers(ctx) {
+  let now = 0;
+  let id = 0;
+  let jobs = [];
+  ctx.setTimeout = (fn, ms) => { jobs.push({ id: ++id, at: now + ms, fn }); return id; };
+  ctx.clearTimeout = (x) => { jobs = jobs.filter((j) => j.id !== x); };
+  return {
+    pending: () => jobs.length,
+    run(ms) {
+      const until = now + ms;
+      for (;;) {
+        const j = jobs.filter((x) => x.at <= until).sort((a, b) => a.at - b.at)[0];
+        if (!j) break;
+        jobs = jobs.filter((x) => x !== j);
+        now = j.at;
+        j.fn();
+      }
+      now = until;
+    },
+  };
+}
+
+function tap(el) {
+  el.fire("pointerdown");
+  el.fire("pointerup");
+  el.fire("click");
+}
+
+test("+ and − change the volume by 2 %, or by volume_step", () => {
+  const ctx = loadCard();
+  withTimers(ctx);
+  const hass = mkHass({ "media_player.buro": ["playing", PLAYING] });
+  const r = render(ctx, { entity: "media_player.buro" }, hass);
+  tap(r.q(".plus"));
+  tap(r.q(".plus"));
+  assert.equal(r.pct, "35 %");
+  assert.equal(r.q(".pct").textContent, "39 %", "taps add up before Home Assistant answers");
+  tap(r.q(".minus"));
+  assert.deepEqual(hass.calls.map((c) => [c.service, c.data.volume_level]),
+    [["volume_set", 0.37], ["volume_set", 0.39], ["volume_set", 0.37]]);
+  const h5 = mkHass({ "media_player.buro": ["playing", PLAYING] });
+  const r5 = render(ctx, { entity: "media_player.buro", volume_step: 5 }, h5);
+  tap(r5.q(".minus"));
+  assert.equal(h5.calls[0].data.volume_level, 0.3);
+});
+
+test("+ and − stop at 0 and 100 % without sending", () => {
+  const ctx = loadCard();
+  withTimers(ctx);
+  for (const [level, button] of [[0, ".minus"], [1, ".plus"]]) {
+    const hass = mkHass({ "media_player.buro": ["playing", { ...PLAYING, volume_level: level }] });
+    tap(render(ctx, { entity: "media_player.buro" }, hass).q(button));
+    assert.equal(hass.calls.length, 0);
+  }
+});
+
+test("holding + repeats, ends on release and sends the final value", () => {
+  const ctx = loadCard();
+  const timers = withTimers(ctx);
+  const hass = mkHass({ "media_player.buro": ["playing", PLAYING] });
+  const r = render(ctx, { entity: "media_player.buro" }, hass);
+  const plus = r.q(".plus");
+  plus.fire("pointerdown");
+  timers.run(400);
+  assert.equal(hass.calls.length, 0, "not yet a long press");
+  timers.run(500); // steps at 450, 650 and 850 ms
+  assert.equal(r.q(".pct").textContent, "41 %");
+  plus.fire("pointerup");
+  plus.fire("click");
+  timers.run(2000);
+  assert.equal(r.q(".pct").textContent, "41 %", "no extra step from the click, no steps after release");
+  assert.equal(hass.calls[hass.calls.length - 1].data.volume_level, 0.41);
+  assert.equal(timers.pending(), 0);
+});
+
+test("a scroll that starts on + changes nothing; removing the card ends a long press", () => {
+  const ctx = loadCard();
+  const timers = withTimers(ctx);
+  const hass = mkHass({ "media_player.buro": ["playing", PLAYING] });
+  const r = render(ctx, { entity: "media_player.buro" }, hass);
+  r.q(".plus").fire("pointerdown");
+  r.q(".plus").fire("pointercancel");
+  timers.run(2000);
+  assert.equal(hass.calls.length, 0);
+  r.q(".plus").fire("pointerdown");
+  timers.run(500);
+  r.card.disconnectedCallback();
+  const n = hass.calls.length;
+  timers.run(2000);
+  assert.equal(hass.calls.length, n);
+});
+
+test("muted: crossed-out speaker, and changing the volume turns the sound back on once", () => {
+  const ctx = loadCard();
+  withTimers(ctx);
+  const hass = mkHass({ "media_player.buro": ["playing", { ...PLAYING, is_volume_muted: true }] });
+  const r = render(ctx, { entity: "media_player.buro" }, hass);
+  assert.equal(r.hidden(".moff"), false);
+  assert.match(r.q(".slider").getAttribute("aria-label"), /stumm/);
+  tap(r.q(".plus"));
+  tap(r.q(".plus"));
+  assert.deepEqual(hass.calls.map((c) => c.service), ["volume_mute", "volume_set", "volume_set"]);
+  assert.equal(hass.calls[0].data.is_volume_muted, false);
+  r.card.hass = mkHass({ "media_player.buro": ["playing", PLAYING] });
+  assert.equal(r.hidden(".moff"), true);
 });
 
 test("arrow keys change the volume in 5 % steps", () => {
@@ -839,22 +946,18 @@ test("a station from the list playing without a radio uri also hides previous/ne
   assert.equal(plain.hidden(".prev"), false, "without a station list the name means nothing");
 });
 
-test("the station row shares the cover colour instead of a strip of its own", async () => {
+test("one background for the whole card: cover behind the stations, no strip, no line between", async () => {
   const ctx = loadCard();
-  withCanvas(ctx, [10, 20, 30, 255]);
-  const hass = mkRadioHass();
-  const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, hass);
+  const r = render(ctx, { entity: "media_player.buro", stations: "favorites" }, mkRadioHass());
   await flush();
   assert.ok(r.q(".frame").classList.contains("art"));
-  r.q(".img").fire("load");
-  assert.equal(r.q(".frame").style.backgroundColor, "rgb(10, 20, 30)");
-  const css = SOURCE.match(/\n  \.stations \{[^}]*\}/)[0];
-  assert.doesNotMatch(css, /border-top|background/, "no divider, no background of its own");
+  const html = SOURCE.match(/<div class="frame">[\s\S]*?<\/ha-card>/)[0];
+  assert.match(html, /^<div class="frame">\s*<div class="bg"/, "cover belongs to the frame, not to the top area");
+  assert.match(html, /class="stations" hidden><\/div>\s*<div class="progress">/, "progress along the card's bottom edge");
+  assert.doesNotMatch(SOURCE, /\.stations \{[^}]*(border-top|background)/, "no divider, no background of its own");
   r.card.hass = mkRadioHass({ "media_player.buro": ["off", { ...PLAYING }] });
   assert.equal(r.q(".frame").classList.contains("art"), false);
-  assert.equal(r.q(".frame").style.backgroundColor, "", "theme background while there is no cover");
-  r.card.hass = mkRadioHass();
-  assert.equal(r.q(".frame").style.backgroundColor, "rgb(10, 20, 30)", "colour back with the same cover");
+  assert.equal(r.hidden(".bg"), true, "theme background while there is no cover");
 });
 
 test("setConfig rejects stations that are neither a list nor favorites", () => {

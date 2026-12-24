@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 1.7.0
+
+### Added
+- − and + for the volume, left and right of the slider: a tap changes it by
+  `volume_step` (2 %, adjustable in the editor), holding repeats.
+
+### Changed
+- Play/pause/stop is much larger (84 × 64 px instead of 48 × 48 px), and all
+  buttons use the full 64 px height of the bar. The card keeps its height; with
+  radio stations the title takes one line.
+- One background for the whole card: the cover reaches down behind the radio
+  stations, which no longer sit on a darker strip. The progress line moved to
+  the card's bottom edge.
+- The mute button is gone. A player muted elsewhere shows a crossed-out
+  speaker; changing the volume turns the sound back on.
+
 ## 1.6.1
 
 ### Fixed

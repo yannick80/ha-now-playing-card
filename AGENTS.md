@@ -42,16 +42,21 @@ README.md, CHANGELOG.md, LICENSE
 - Render errors are caught and shown in the card (`_safeUpdate`).
 - Server/user strings only via `textContent`; icons are inline MDI paths.
 - Buttons follow `supported_features`; nothing is shown that cannot work.
-- Layout: title/artist on top, `.bar` at the bottom = `.controls` (prev,
-  48 px play, next, power) + `.volume` (mute, slider with `.pct` inside).
-  Nothing on the cover's visible part. Prev/next only with media and not
+- Layout: title/artist on top, `.bar` (64 px) at the bottom = `.controls`
+  (power, prev, 84 px play, next) + `.volume` (−, slider with `.pct` inside,
+  +). Buttons have a `width` and shrink to `min-width` (down to 245 px cards);
+  a flex-basis would not count towards the group's width.
+  Prev/next only with media and not
   for radio (`isRadio`: `://radio/` URI, type radio/channel, or a station
   of the card playing).
 - Volume slider: Pointer Events with touch/mouse fallback, `touch-action:
   pan-y`. `pointerdown` only previews (it may become a scroll), moves send
   throttled `volume_set`, release sends the final value once. The user's
   value is kept until HA confirms it or 3 s pass.
-- Cover: `<img>` in full height on the right, never `crossOrigin` on the
+- − / +: step on `click` (so a scroll changes nothing), hold via `pointerdown`
+  timer, stopped by up/leave/cancel, `_build` and disconnect. No mute button:
+  `_sendVolume` unmutes a muted player.
+- Cover: `.bg` spans the whole `.frame`, station row included; `<img>` in full height on the right, never `crossOrigin` on the
   visible image. Background colour = main colour via a 32×32 canvas: hue
   groups weighted by saturation, neutral only if no hue has ≥ 4 % of the
   pixels, darkened to lightness ≤ 0.32; tainted canvas -> one CORS probe image -> neutral fallback. Colours
@@ -69,8 +74,7 @@ README.md, CHANGELOG.md, LICENSE
   word sets), else entity ids `x` / `x_…`; each step only if unique).
   `pickActive`: playing > paused, with title +1, tie -> MA. State, controls,
   more-info go to the active one; name from `entity`; stations to the MA one.
-- Station row shares the cover colour (`.frame.art`, colour synced from
-  `.bg`), darker by an overlay; no divider, no background of its own.
+- Station row lies on the cover: no strip, divider or background of its own.
 - Station logos: `.lbg` (blurred, scaled copy) behind `.lfg` (contain,
   2 px inset). No pixel reading there: TuneIn logos come without CORS.
 - Editor: load `ha-form` via `loadCardHelpers()` before use.
