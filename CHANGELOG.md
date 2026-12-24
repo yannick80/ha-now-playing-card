@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+## 1.7.0
+
 ### Added
 - − and + for the volume, left and right of the slider: a tap changes it by
   `volume_step` (2 %, adjustable in the editor), holding repeats.
